@@ -1,0 +1,539 @@
+import { firebaseDB, memoryDB } from './db.js';
+import * as E from './engine.js';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js';
+import { firebaseConfig } from './firebase-config.js';
+
+const $app = document.getElementById('app');
+const $modal = document.getElementById('modal');
+const params = new URLSearchParams(location.search);
+const DEMO = params.has('demo');
+const S = {
+  db: null, uid: null, code: null, pid: null, room: null, unsub: null,
+  home: { step: 'code', code: (params.get('room') || '').toUpperCase(), roster: null, hosting: false, msg: '' },
+  loc: null, locOn: false, lastSent: 0, lastPt: null, distBuf: 0, zone: 'in',
+  userModal: null, modalKey: '', toast: '', toastT: 0, tickTimer: null, wake: null, audio: null,
+  seen: JSON.parse(localStorage.getItem('mh-seen') || '{}'), prevPhase: null, prevN: 0, buzzT: 0,
+};
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const saveSeen = () => localStorage.setItem('mh-seen', JSON.stringify(S.seen));
+const now = () => S.db.now();
+
+// ---------- sound + buzz ----------
+document.addEventListener('pointerdown', () => {
+  if (!S.audio) { try { S.audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
+  if (S.audio?.state === 'suspended') S.audio.resume();
+}, { passive: true });
+function beep(times = 1, freq = 880) {
+  if (navigator.vibrate) navigator.vibrate(Array.from({ length: times * 2 - 1 }, (_, i) => (i % 2 ? 120 : 250)));
+  const a = S.audio; if (!a) return;
+  for (let i = 0; i < times; i++) {
+    const o = a.createOscillator(), g = a.createGain();
+    o.type = 'square'; o.frequency.value = freq; o.connect(g); g.connect(a.destination);
+    const t = a.currentTime + i * 0.3; g.gain.setValueAtTime(0.2, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+    o.start(t); o.stop(t + 0.25);
+  }
+}
+function toast(msg) { S.toast = msg; S.toastT = Date.now(); render(); }
+
+// ---------- start ----------
+async function init() {
+  try {
+    S.db = DEMO ? memoryDB() : await firebaseDB(firebaseConfig);
+    S.uid = S.db.uid || localStorage.getItem('mh-demo-uid') || ('demo-' + Math.random().toString(36).slice(2));
+    if (DEMO) { localStorage.setItem('mh-demo-uid', S.uid); await setupDemo(); }
+    const saved = JSON.parse(localStorage.getItem('mh') || 'null');
+    if (!DEMO && saved && (!S.home.code || S.home.code === saved.code)) {
+      const p = await S.db.get(`rooms/${saved.code}/players/${saved.pid}`);
+      if (p && p.uid === S.uid) return enterRoom(saved.code, saved.pid);
+    }
+    if (S.home.code) await loadRoster();
+  } catch (e) {
+    S.home.msg = 'Could not connect. Check your signal and reload. (' + e.message + ')';
+  }
+  render();
+  setInterval(loop, 500);
+  autoLocation();
+}
+
+async function loadRoster() {
+  const code = S.home.code.trim().toUpperCase();
+  const room = await S.db.get(`rooms/${code}`);
+  if (!room) { S.home.msg = `No game with code ${code}.`; S.home.step = 'code'; return; }
+  S.home.code = code; S.home.roster = room; S.home.step = 'name'; S.home.msg = '';
+}
+
+function enterRoom(code, pid) {
+  S.code = code; S.pid = pid;
+  localStorage.setItem('mh', JSON.stringify({ code, pid }));
+  if (S.unsub) S.unsub();
+  S.unsub = S.db.on(`rooms/${code}`, (room) => { S.room = room; onRoom(); render(); });
+}
+
+function leaveRoom(msg) {
+  if (S.unsub) S.unsub();
+  S.unsub = null; S.code = null; S.pid = null; S.room = null;
+  localStorage.removeItem('mh');
+  S.home = { step: 'code', code: '', roster: null, hosting: false, msg: msg || '' };
+  render();
+}
+
+// ---------- reacting to room changes ----------
+function me() { return S.room?.players?.[S.pid]; }
+function myState() { return S.room?.state?.[S.pid]; }
+function isHost() { return S.room?.host === S.pid; }
+function phase() { return E.effectivePhase(S.room?.round, now()); }
+function nameOf(pid) { return S.room?.players?.[pid]?.name || S.room?.roster?.[pid] || pid; }
+
+function onRoom() {
+  if (!S.room) return leaveRoom('That game was closed.');
+  if (!me()) return leaveRoom('The host removed you from the game.');
+  if (isHost() && !S.tickTimer) S.tickTimer = setInterval(() => E.tick(S.db, S.code).catch(() => {}), 1000);
+  if (!isHost() && S.tickTimer) { clearInterval(S.tickTimer); S.tickTimer = null; }
+}
+
+function loop() {
+  if (!S.room) { updateClocks(); return; }
+  const ph = phase();
+  const n = S.room.round?.n || 0;
+  if (ph !== S.prevPhase || n !== S.prevN) {
+    if (ph === 'hide' && n !== S.prevN) beep(2, 660);
+    if (ph === 'seek' && S.prevPhase === 'hide') beep(3, 990);
+    if (ph === 'over' && ['hide', 'seek'].includes(S.prevPhase)) beep(4, 520);
+    S.prevPhase = ph; S.prevN = n;
+    ['hide', 'seek'].includes(ph) ? keepAwake() : letSleep();
+    render();
+  }
+  // catch reminder buzz at 15 s
+  const c = S.room.catches?.[S.pid];
+  if (c?.status === 'pending') {
+    const age = (now() - c.t) / 1000;
+    if (age >= 15 && !S.seen['rem' + c.t]) { S.seen['rem' + c.t] = 1; beep(3, 1100); }
+  }
+  // out of zone buzz every 6 s
+  if (['hide', 'seek'].includes(ph) && S.zone === 'out' && Date.now() - S.buzzT > 6000) { S.buzzT = Date.now(); beep(2, 300); }
+  if (S.toast && Date.now() - S.toastT > 3500) { S.toast = ''; render(); }
+  renderModal();
+  updateClocks();
+  if (S.distBuf > 0 && Date.now() - (S.distFlush || 0) > 30000 && ['hide', 'seek'].includes(ph)) {
+    const d = S.distBuf; S.distBuf = 0; S.distFlush = Date.now();
+    E.addDistance(S.db, S.code, S.pid, d).catch(() => {});
+  }
+}
+
+function fmt(ms) {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+function updateClocks() {
+  document.querySelectorAll('[data-clock]').forEach((el) => {
+    const [kind, arg] = el.dataset.clock.split(':');
+    const r = S.room?.round; const t = now();
+    if (kind === 'round' && r) el.textContent = fmt(phase() === 'hide' ? r.seekStart - t : r.endsAt - t);
+    if (kind === 'bar' && r) {
+      const total = phase() === 'hide' ? r.seekStart - r.hideStart : r.endsAt - r.seekStart;
+      const left = phase() === 'hide' ? r.seekStart - t : r.endsAt - t;
+      el.style.width = Math.max(0, Math.min(100, (left / total) * 100)) + '%';
+    }
+    if (kind === 'catch') { const c = S.room?.catches?.[arg]; if (c) el.textContent = Math.max(0, Math.ceil(((S.room.settings?.catchAutoSec || 30) * 1000 - (t - c.t)) / 1000)); }
+  });
+}
+
+// ---------- location ----------
+async function autoLocation() {
+  try {
+    const p = await navigator.permissions?.query({ name: 'geolocation' });
+    if (p?.state === 'granted') startLocation();
+  } catch (e) {}
+}
+function startLocation() {
+  if (S.locOn || !navigator.geolocation) return;
+  S.locOn = true;
+  navigator.geolocation.watchPosition(onFix, (err) => { S.locErr = err.message; render(); },
+    { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+  render();
+}
+function onFix(pos) {
+  const p = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy), t: now() };
+  S.loc = p; S.locT = Date.now(); S.locErr = null;
+  const zone = S.room?.zone || JOINVILLE.zone;
+  const prevZone = S.zone;
+  S.zone = zoneStatus(p, zone, p.acc);
+  if (p.acc <= 25) {
+    if (S.lastPt) { const d = distM(S.lastPt, p); if (d >= 3 && d < 60) S.distBuf += d; if (d >= 3) S.lastPt = p; } else S.lastPt = p;
+  }
+  if (S.code && (Date.now() - S.lastSent > 3000 || prevZone !== S.zone)) {
+    S.lastSent = Date.now();
+    S.db.set(`rooms/${S.code}/locs/${S.pid}`, { ...p, zone: S.zone }).catch(() => {});
+  }
+  if (prevZone !== S.zone) render();
+}
+async function keepAwake() {
+  try { if ('wakeLock' in navigator && !S.wake) { S.wake = await navigator.wakeLock.request('screen'); S.wake.addEventListener('release', () => { S.wake = null; }); } } catch (e) {}
+}
+function letSleep() { try { S.wake?.release(); } catch (e) {} S.wake = null; }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && ['hide', 'seek'].includes(phase())) keepAwake(); });
+
+// ---------- rendering ----------
+function render() {
+  let html;
+  if (!S.code) html = homeView();
+  else if (!S.room || !me()) html = `<div class="screen center"><p class="muted">Connecting...</p></div>`;
+  else if (!me().approved) html = pendingView();
+  else {
+    const ph = phase();
+    html = ['hide', 'seek'].includes(ph) ? gameView(ph) : lobbyView(ph);
+  }
+  if (S.toast) html += `<div class="toast banner gold" role="status">${esc(S.toast)}</div>`;
+  $app.innerHTML = html;
+  updateClocks();
+  renderModal(true);
+}
+
+function homeView() {
+  const h = S.home;
+  const msg = h.msg ? `<div class="banner red">${esc(h.msg)}</div>` : '';
+  if (h.step === 'name') {
+    const room = h.roster || {};
+    const names = h.hosting ? E.ROSTER : Object.values(room.roster || {});
+    const taken = (n) => !h.hosting && room.players?.[E.pidOf(n)]?.uid && room.players[E.pidOf(n)].uid !== S.uid;
+    return `<div class="screen">
+      <p class="label cyan">${h.hosting ? 'HOST A GAME' : 'ROOM ' + esc(h.code)}</p>
+      <h1 class="logo" style="font-size:32px;text-align:left">WHO ARE YOU?</h1>${msg}
+      <div class="grid2">${names.map((n) => `<button class="chip ${taken(n) ? 'taken' : ''}" data-act="pick" data-name="${esc(n)}" ${taken(n) ? 'disabled' : ''}>${esc(n)}${taken(n) ? '<span class="tag">IN</span>' : ''}</button>`).join('')}</div>
+      <button class="link" data-act="home-back">Back</button></div>`;
+  }
+  return `<div class="screen">
+    <div style="text-align:center;padding-top:20px"><p class="label cyan">PLAYER SELECT</p><h1 class="logo">MANHUNT<br>LIVE</h1><p class="muted">Glow-in-the-dark edition</p></div>${msg}
+    <div class="card"><label class="label" for="code">ROOM CODE</label>
+      <input id="code" class="field code" maxlength="4" autocomplete="off" autocapitalize="characters" value="${esc(h.code)}" placeholder="----">
+      <button class="btn" data-act="find">JOIN GAME</button>
+      <p class="muted" style="text-align:center">Or scan the QR code on the TV</p></div>
+    <div class="spacer"></div>
+    <button class="link" data-act="host">Host a new game</button>
+    ${DEMO ? '<p class="label coral" style="text-align:center">DEMO MODE · FAKE PLAYERS</p>' : ''}</div>`;
+}
+
+function pendingView() {
+  return `<div class="screen center"><p class="label cyan">ROOM ${esc(S.code)}</p><h1 class="logo" style="font-size:30px">HOLD UP,<br>${esc(me().name.toUpperCase())}</h1>
+    <p class="soft">Waiting for ${esc(nameOf(S.room.host))} to let you in.</p>${locationCard()}<button class="link" data-act="leave">Wrong name? Go back</button></div>`;
+}
+
+function locationCard() {
+  if (S.locOn && S.loc) return '';
+  if (S.locErr) return `<div class="banner red">Location is blocked. Turn it on in Settings for this site, then reload.</div>`;
+  if (S.locOn) return `<p class="muted">Finding your location...</p>`;
+  return `<div class="card dash"><p class="label cyan">BEFORE THE GAME</p><p class="soft">The game needs your location for the zone and jail. Tap below, then <b>Allow</b>.</p><button class="btn cyan sm" data-act="loc">TURN ON LOCATION</button></div>`;
+}
+
+function lobbyView(ph) {
+  const room = S.room, players = room.players || {};
+  const approved = Object.entries(players).filter(([, p]) => p.approved);
+  const pending = Object.entries(players).filter(([, p]) => !p.approved);
+  const r = room.round;
+  let result = '';
+  if (ph === 'over' && r) {
+    const label = { seekers: 'SEEKERS WIN', hiders: 'HIDERS WIN', none: 'NO WINNER' }[r.winner] || 'ROUND OVER';
+    const why = r.stoppedBy ? `${esc(r.stoppedBy)} stopped the game` : esc(r.endReason || '');
+    result = `<div class="card" style="text-align:center"><p class="label cyan">ROUND ${r.n} OVER</p><p class="big" style="color:var(--gold)">${label}</p><p class="muted">${why}</p></div>`;
+  }
+  const hostBits = isHost() ? hostPanel(approved, pending) : `<div class="card flat"><p class="soft">${esc(nameOf(room.host))} starts the next round. Stay close to the start spot.</p></div>`;
+  return `<div class="screen">
+    <div class="row between"><p class="label">ROOM ${esc(S.code)}</p><p class="label">YOU: ${esc(me().name.toUpperCase())}${isHost() ? ' · HOST' : ''}</p></div>
+    ${result}${locationCard()}${hostBits}
+    ${scoreboardHtml(ph === 'over' || (r?.n || 0) > 0)}
+    <div class="row"><button class="link" data-act="howto">How to play</button><button class="link" data-act="more">More</button></div></div>`;
+}
+
+function hostPanel(approved, pending) {
+  const room = S.room;
+  const hasPair = room.players?.javi?.approved && room.players?.michelle?.approved;
+  const ready = approved.filter(([, p]) => p.playing).length;
+  const s = room.settings || E.DEFAULTS;
+  const firstRound = !(room.round?.n);
+  return `${pending.length ? `<div class="card"><p class="label gold">WANTS TO JOIN</p>${pending.map(([pid, p]) => `<div class="row between"><b>${esc(p.name)}</b><div class="row"><button class="btn mint sm" style="width:auto" data-act="approve" data-pid="${pid}">LET IN</button><button class="link danger" data-act="decline" data-pid="${pid}">No</button></div></div>`).join('')}</div>` : ''}
+    <div class="card"><div class="row between"><h2>PLAYERS</h2><p class="label mint">${ready} PLAYING</p></div>
+      <p class="muted">Tap a name to sit them out.</p>
+      <div class="grid2">${approved.map(([pid, p]) => `<button class="chip ${p.playing ? '' : 'off'}" data-act="toggle" data-pid="${pid}">${esc(p.name)}<span class="dot ${teamDot(pid)}"></span></button>`).join('')}</div>
+      ${hasPair ? `<label class="toggle">Keep Javi &amp; Michelle apart<input type="checkbox" id="apart" ${S.seen.apart !== false ? 'checked' : ''}></label>` : ''}
+      <label class="toggle">New teams this round<input type="checkbox" id="reshuffle" ${firstRound ? 'checked disabled' : ''}></label>
+      <div class="grid2"><label class="label" for="seekmin">SEEK TIME<select id="seekmin" class="field" style="height:44px;font-size:15px">${[10, 15, 20].map((m) => `<option ${s.seekSec === m * 60 ? 'selected' : ''} value="${m}">${m} min</option>`).join('')}</select></label>
+      <label class="label" for="hidemin">HIDE TIME<select id="hidemin" class="field" style="height:44px;font-size:15px">${[1, 2, 3].map((m) => `<option ${s.hideSec === m * 60 ? 'selected' : ''} value="${m}">${m} min</option>`).join('')}</select></label></div>
+      <button class="btn" data-act="start" ${ready < 2 ? 'disabled' : ''}>START ROUND ${(room.round?.n || 0) + 1}</button>
+      <button class="btn ghost sm" data-act="qr">SHOW QR FOR THE TV</button></div>`;
+}
+
+function teamDot(pid) {
+  const t = S.room?.teams?.[pid];
+  return t === 'red' ? 'red' : t === 'green' ? '' : 'wait';
+}
+
+function scoreboardHtml(show) {
+  const rows = E.leaderboard(S.room).slice(0, 4);
+  if (!show || !rows.some((r) => r.pts > 0)) return '';
+  const aw = E.awards(S.room);
+  const ord = ['1ST', '2ND', '3RD', '4TH'];
+  return `<div class="card flat"><h2>HIGH SCORES</h2><div class="list">${rows.map((r, i) => `<div class="score ${i === 0 ? 'first' : ''}"><span class="n">${ord[i]}</span><span class="who">${esc(r.name.toUpperCase())}</span><span class="pts">${r.pts}</span></div>`).join('')}</div>
+    ${aw.length ? `<div class="grid2">${aw.map((a) => `<div class="award"><span class="label gold">${a.label}</span><b>${esc(a.name)}</b><span>${a.desc}</span></div>`).join('')}</div>` : ''}</div>`;
+}
+
+function gameView(ph) {
+  const room = S.room, st = myState() || { role: 'watch', status: 'watch' };
+  const states = room.state || {};
+  const hiders = Object.entries(states).filter(([, v]) => v.role === 'hider');
+  const free = hiders.filter(([, v]) => v.status === 'free');
+  const jailed = hiders.filter(([, v]) => v.status === 'jail');
+  const team = room.teams?.[S.pid];
+  const roleName = st.role === 'seeker' ? 'SEEKER' : st.role === 'hider' ? 'HIDER' : 'WATCHING';
+  const banners = gameBanners(ph, st, free);
+  let main = '';
+  if (st.status === 'jail') {
+    main = `<div class="card" style="text-align:center;border-color:var(--coral)"><p class="label coral">YOU GOT CAUGHT</p><p class="big">IN JAIL</p><p class="soft">Wait at jail. A teammate can tag you out.</p></div>`;
+  } else if (st.status === 'out') {
+    main = `<div class="card flat"><p class="soft">You're out this round. You'll be back in next round.</p></div>`;
+  } else if (st.status === 'watch') {
+    main = `<div class="card flat"><p class="soft">You'll join at the next round.</p></div>`;
+  } else if (st.role === 'seeker') {
+    const mine = Object.entries(room.catches || {}).filter(([, c]) => c.seeker === S.pid && c.status === 'pending');
+    main = `${mine.map(([h]) => `<div class="banner cyan">Waiting for ${esc(nameOf(h))} to confirm (<span data-clock="catch:${h}"></span>s)</div>`).join('')}
+      <button class="btn" data-act="tag" ${ph !== 'seek' ? 'disabled' : ''}>${ph === 'seek' ? 'I TAGGED SOMEONE' : 'STAY AT THE START'}</button>`;
+  } else if (st.role === 'hider') {
+    main = `<button class="btn mint" data-act="free" ${ph !== 'seek' || !jailed.length ? 'disabled' : ''}>FREE SOMEONE FROM JAIL</button>
+      <p class="muted" style="text-align:center">${jailed.length ? 'Go to jail and tag them, then tap this.' : 'Nobody is in jail right now.'}</p>`;
+  }
+  return `<div class="screen">
+    <div class="row between"><p class="label">ROUND ${room.round.n}</p><p class="label">YOU: ${esc(me().name.toUpperCase())}</p></div>
+    <div class="role ${st.role}"><div><p class="label" style="color:var(--bg)">${team ? 'TEAM ' + E.TEAM_NAME[team].toUpperCase() : ''}</p><h1>${roleName}</h1></div></div>
+    ${banners}
+    <div class="card" style="align-items:center"><p class="label cyan">${ph === 'hide' ? (st.role === 'seeker' ? 'SEEKERS GO IN' : 'HIDE! TIME LEFT') : 'TIME LEFT'}</p>
+      <p class="timer" data-clock="round">--:--</p><div class="bar"><div data-clock="bar"></div></div></div>
+    <div class="grid2"><div class="stat"><span class="label">HIDERS LEFT</span><b style="color:var(--mint)">${free.length}<span style="font-size:18px;color:var(--muted)">/${hiders.length}</span></b></div>
+      <div class="stat"><span class="label">IN JAIL</span><b style="color:var(--coral)">${jailed.length}</b></div></div>
+    ${main}
+    <div class="feed">${feed(3)}</div>
+    <div class="spacer"></div>
+    <div class="row"><button class="link" style="flex:1" data-act="out">I'm out</button><button class="link danger" style="flex:1" data-act="stop">Stop game</button><button class="link" data-act="more">More</button></div></div>`;
+}
+
+function gameBanners(ph, st, free) {
+  const room = S.room, out = [];
+  if (!S.locOn || !S.loc) out.push(S.locErr ? `<div class="banner red">Your location isn't working. Text Javi!</div>` : `<button class="btn cyan sm" data-act="loc">TURN ON LOCATION</button>`);
+  else if (Date.now() - S.locT > 30000) out.push(`<div class="banner red pulse">Location stopped. Reopen the app.</div>`);
+  if (S.zone === 'out' && S.loc) out.push(`<div class="banner red pulse">GET BACK IN THE ZONE</div>`);
+  const jail = room.jail || JOINVILLE.jail;
+  const locs = room.locs || {};
+  const fresh = (l) => l && now() - l.t < 60000;
+  if (ph === 'seek' && st.role === 'seeker' && free.some(([pid]) => fresh(locs[pid]) && nearJail(locs[pid], jail, locs[pid].acc))) {
+    out.push(`<div class="banner cyan pulse">A hider is near the jail!</div>`);
+  }
+  if (ph === 'hide' && st.role === 'hider') {
+    const left = Object.entries(room.state || {}).some(([pid, v]) => v.role === 'seeker' && fresh(locs[pid]) && distM(locs[pid], jail) > 40 + Math.min(locs[pid].acc || 0, 20));
+    if (left) out.push(`<div class="banner gold">A seeker left the start early!</div>`);
+  }
+  if (isHost()) {
+    const lost = Object.entries(room.state || {}).filter(([pid, v]) => ['free', 'seeker'].includes(v.status) && locs[pid] && now() - locs[pid].t > 120000).map(([pid]) => nameOf(pid));
+    if (lost.length) out.push(`<div class="banner gold">Signal lost: ${esc(lost.join(', '))}</div>`);
+    const outZone = Object.entries(locs).filter(([pid, l]) => fresh(l) && l.zone === 'out' && room.state?.[pid] && !['out', 'watch'].includes(room.state[pid].status)).map(([pid]) => nameOf(pid));
+    if (outZone.length) out.push(`<div class="banner gold">Out of zone: ${esc(outZone.join(', '))}</div>`);
+  }
+  return out.join('');
+}
+
+function feed(n) {
+  const items = Object.values(S.room.log || {}).sort((a, b) => b.t - a.t).slice(0, n);
+  return items.map((i) => `<p>${esc(i.text)}</p>`).join('');
+}
+
+// ---------- modals ----------
+function renderModal(force) {
+  if ((!S.room || !S.pid) && !S.userModal) { $modal.hidden = true; S.modalKey = ''; return; }
+  let key = '', html = '';
+  const c = S.room?.catches?.[S.pid];
+  const rs = S.room?.rescues?.[S.pid];
+  const st = myState();
+  const r = S.room?.round;
+  if (c?.status === 'pending' && st?.status === 'free') {
+    key = 'catch' + c.t;
+    html = `<div class="card" style="border-color:var(--coral);text-align:center"><p class="label coral">HEADS UP</p>
+      <p class="big">DID ${esc(nameOf(c.seeker).toUpperCase())}<br>TAG YOU?</p><p class="soft">Be honest. If you don't answer, it counts as a catch.</p>
+      <p class="count" data-clock="catch:${S.pid}">30</p><p class="label">SECONDS</p>
+      <div class="grid2"><button class="btn coral" data-act="catch-yes">YEAH</button><button class="btn ghost" data-act="catch-no">NOPE</button></div></div>`;
+  } else if (rs?.status === 'pending' && st?.status === 'jail') {
+    key = 'rescue' + rs.t;
+    html = `<div class="card" style="border-color:var(--mint);text-align:center"><p class="label mint">JAILBREAK</p>
+      <p class="big">DID ${esc(nameOf(rs.rescuer).toUpperCase())}<br>TAG YOU OUT?</p>
+      <div class="grid2"><button class="btn mint" data-act="rescue-yes">YES, I'M FREE</button><button class="btn ghost" data-act="rescue-no">NO</button></div></div>`;
+  } else if (S.userModal) {
+    key = 'user' + S.userModal.key; html = S.userModal.html;
+  } else if (r && phase() === 'hide' && !S.seen['safe' + S.code + r.n] && st && st.status !== 'watch') {
+    key = 'safe' + r.n;
+    html = `<div class="card"><p class="label gold">ROUND ${r.n} · SAFETY CHECK</p><h2>BEFORE YOU RUN</h2>
+      <div class="list soft"><p class="soft">Stay off the streets and parking lots.</p><p class="soft">No climbing. Stay away from the water.</p><p class="soft">Don't go inside the swim center.</p><p class="soft">Gentle tags only. No tackling.</p><p class="soft">Keep it quiet, there are houses next door.</p></div>
+      <button class="btn" data-act="safe-ok" data-n="${r.n}">GOT IT</button></div>`;
+  } else if (me()?.approved && !S.seen.tut) {
+    key = 'tut' + (S.tut || 0); html = tutorialHtml(S.tut || 0);
+  }
+  if (!key) { if (!$modal.hidden) { $modal.hidden = true; $modal.innerHTML = ''; } S.modalKey = ''; return; }
+  if (key !== S.modalKey || force) {
+    if (key.startsWith('catch') && key !== S.modalKey) beep(3, 1100);
+    if (key.startsWith('rescue') && key !== S.modalKey) beep(2, 990);
+    S.modalKey = key; $modal.innerHTML = html; $modal.hidden = false; updateClocks();
+  }
+}
+
+const TUT = [
+  ['YOUR TEAM', 'The colored box at the top says if you are a SEEKER (red) or a HIDER (green). Teams change between rounds.'],
+  ['TAGGING', 'Seekers: after a gentle tag, tap I TAGGED SOMEONE and pick who. Their phone asks them to confirm. No answer in 30 seconds counts as caught.'],
+  ['JAIL + EXITS', 'Caught? Walk to jail. A free teammate can tag you out. Bathroom or done? Tap I\'m out. Emergency? Tap Stop game.'],
+];
+function tutorialHtml(i) {
+  const [t, body] = TUT[i];
+  return `<div class="card"><div class="steps">${TUT.map((_, j) => `<i class="${j === i ? 'on' : ''}"></i>`).join('')}</div>
+    <p class="label cyan">HOW TO PLAY ${i + 1}/3</p><h2>${t}</h2><p class="soft">${body}</p>
+    <button class="btn" data-act="tut-next">${i < 2 ? 'NEXT' : "LET'S GO"}</button></div>`;
+}
+
+function openModal(key, html) { S.userModal = { key, html }; renderModal(true); }
+function closeModal() { S.userModal = null; renderModal(true); }
+
+function chooser(title, label, items, act) {
+  openModal(act + Date.now(), `<div class="card"><p class="label cyan">${label}</p><h2>${title}</h2>
+    <div class="list">${items.length ? items.map(([pid, n]) => `<button class="chip" data-act="${act}" data-pid="${pid}">${esc(n)}</button>`).join('') : '<p class="muted">Nobody to pick right now.</p>'}</div>
+    <button class="link" data-act="close">Cancel</button></div>`);
+}
+
+const STOP_STEPS = ['Stop the round for everyone?', 'Are you sure?', 'Are you triple sure?', "You're not just fat-fingering this, right?"];
+function stopStep(i) {
+  openModal('stop' + i, `<div class="card" style="text-align:center;border-color:var(--coral)"><p class="label coral">EMERGENCY STOP ${i + 1}/4</p>
+    <p class="big" style="font-size:24px">${STOP_STEPS[i]}</p>
+    <div class="grid2"><button class="btn coral" data-act="stop-next" data-i="${i}">${i < 3 ? 'YES' : 'STOP IT'}</button><button class="btn ghost" data-act="close">NEVER MIND</button></div></div>`);
+}
+
+function moreMenu() {
+  const hostOpts = isHost()
+    ? `<button class="btn ghost sm" data-act="set-jail">SET JAIL TO WHERE I'M STANDING</button>
+       <button class="btn ghost sm" data-act="add-name">ADD A NAME</button>
+       <button class="btn ghost sm" data-act="release">LET SOMEONE REJOIN (NEW PHONE)</button>
+       <button class="btn ghost sm" data-act="give-host">MAKE SOMEONE ELSE HOST</button>
+       <button class="btn ghost sm" data-act="reset">RESET SCORES</button>`
+    : `<button class="btn ghost sm" data-act="take-host">TAKE OVER AS HOST</button>`;
+  openModal('more', `<div class="card"><p class="label cyan">MORE</p>${hostOpts}
+    <button class="btn ghost sm" data-act="howto">HOW TO PLAY</button>
+    <button class="link" data-act="close">Close</button></div>`);
+}
+
+function qrModal() {
+  const url = `${location.origin}${location.pathname}?room=${S.code}`;
+  let img = '';
+  try { const q = window.qrcode(0, 'M'); q.addData(url); q.make(); img = q.createDataURL(8, 2); } catch (e) {}
+  openModal('qr', `<div class="card" style="text-align:center"><p class="label cyan">SCAN TO JOIN</p>
+    ${img ? `<div class="qr"><img src="${img}" alt="QR code to join room ${S.code}"></div>` : ''}
+    <p class="big" style="letter-spacing:6px">${S.code}</p><p class="muted">${esc(url)}</p>
+    <button class="btn ghost sm" data-act="copy-link">COPY LINK</button><button class="link" data-act="close">Close</button></div>`);
+}
+
+// ---------- taps ----------
+document.addEventListener('click', async (ev) => {
+  const el = ev.target.closest('[data-act]');
+  if (!el || el.disabled) return;
+  const act = el.dataset.act, pid = el.dataset.pid;
+  const db = S.db, code = S.code;
+  try {
+    switch (act) {
+      case 'find': S.home.code = document.getElementById('code').value.trim().toUpperCase(); S.home.hosting = false; await loadRoster(); render(); break;
+      case 'host': S.home.hosting = true; S.home.step = 'name'; S.home.msg = ''; render(); break;
+      case 'home-back': S.home.step = 'code'; S.home.hosting = false; render(); break;
+      case 'pick': {
+        const name = el.dataset.name;
+        if (S.home.hosting) {
+          let newCode;
+          for (let i = 0; i < 5; i++) { newCode = E.makeCode(); try { await E.createRoom(db, newCode, { hostName: name, uid: S.uid, zone: JOINVILLE.zone, jail: JOINVILLE.jail }); break; } catch (e) { newCode = null; } }
+          if (!newCode) throw new Error('Could not make a room, try again');
+          enterRoom(newCode, E.pidOf(name));
+        } else {
+          const r = await E.requestJoin(db, S.home.code, name, S.uid);
+          if (r.outcome === 'taken') { S.home.msg = `${name} is already in on another phone. Ask the host to let you rejoin.`; render(); break; }
+          enterRoom(S.home.code, r.pid);
+        }
+        startLocation();
+        break;
+      }
+      case 'leave': await db.remove(`rooms/${code}/players/${S.pid}`).catch(() => {}); leaveRoom(); break;
+      case 'loc': startLocation(); break;
+      case 'approve': await E.approve(db, code, pid, true); break;
+      case 'decline': await E.approve(db, code, pid, false); break;
+      case 'toggle': await E.setPlaying(db, code, pid, !S.room.players[pid].playing); break;
+      case 'start': {
+        const apartEl = document.getElementById('apart');
+        if (apartEl) { S.seen.apart = apartEl.checked; saveSeen(); }
+        const keepApart = apartEl?.checked ? [['javi', 'michelle']] : [];
+        const reshuffle = document.getElementById('reshuffle')?.checked || false;
+        const seek = +document.getElementById('seekmin').value, hide = +document.getElementById('hidemin').value;
+        await E.setSetting(db, code, 'seekSec', seek * 60); await E.setSetting(db, code, 'hideSec', hide * 60);
+        await E.startRound(db, code, { reshuffle, keepApart });
+        break;
+      }
+      case 'qr': qrModal(); break;
+      case 'copy-link': await navigator.clipboard?.writeText(`${location.origin}${location.pathname}?room=${code}`); toast('Link copied'); break;
+      case 'tag': {
+        const free = Object.entries(S.room.state || {}).filter(([, v]) => v.role === 'hider' && v.status === 'free').map(([p]) => [p, nameOf(p)]);
+        chooser('WHO DID YOU TAG?', 'PICK THE HIDER', free, 'tag-pick'); break;
+      }
+      case 'tag-pick': { closeModal(); const r = await E.tagHider(db, code, S.pid, pid); toast(r.ok ? `Waiting for ${nameOf(pid)} to confirm` : r.reason); break; }
+      case 'free': {
+        const jailed = Object.entries(S.room.state || {}).filter(([, v]) => v.status === 'jail').map(([p]) => [p, nameOf(p)]);
+        chooser('WHO DID YOU FREE?', 'TAG THEM AT JAIL FIRST', jailed, 'free-pick'); break;
+      }
+      case 'free-pick': { closeModal(); const r = await E.rescue(db, code, S.pid, pid); toast(r.ok ? `Waiting for ${nameOf(pid)} to confirm` : r.reason); break; }
+      case 'catch-yes': await E.answerCatch(db, code, S.pid, true); break;
+      case 'catch-no': await E.answerCatch(db, code, S.pid, false); break;
+      case 'rescue-yes': await E.answerRescue(db, code, S.pid, true); break;
+      case 'rescue-no': await E.answerRescue(db, code, S.pid, false); break;
+      case 'safe-ok': S.seen['safe' + code + el.dataset.n] = 1; saveSeen(); renderModal(true); break;
+      case 'tut-next': if ((S.tut || 0) < 2) S.tut = (S.tut || 0) + 1; else { S.seen.tut = 1; S.tut = 0; saveSeen(); } renderModal(true); break;
+      case 'howto': S.userModal = null; S.seen.tut = 0; S.tut = 0; renderModal(true); break;
+      case 'out': openModal('out', `<div class="card" style="text-align:center"><p class="big" style="font-size:24px">SIT OUT THIS ROUND?</p><p class="soft">Bathroom break or done. You're back in next round.</p><div class="grid2"><button class="btn" data-act="out-yes">I'M OUT</button><button class="btn ghost" data-act="close">STAY IN</button></div></div>`); break;
+      case 'out-yes': closeModal(); await E.imOut(db, code, S.pid); break;
+      case 'stop': stopStep(0); break;
+      case 'stop-next': { const i = +el.dataset.i; if (i < 3) stopStep(i + 1); else { closeModal(); await E.emergencyStop(db, code, S.pid); } break; }
+      case 'more': moreMenu(); break;
+      case 'close': closeModal(); break;
+      case 'set-jail': if (!S.loc) { toast('Turn on location first'); break; } await E.setJail(db, code, { lat: S.loc.lat, lng: S.loc.lng }); closeModal(); toast('Jail moved to your spot'); break;
+      case 'add-name': { const n = prompt('Name to add'); if (n && n.trim()) { await E.addRosterName(db, code, n.trim()); toast(`${n.trim()} can join now`); } closeModal(); break; }
+      case 'release': chooser('WHO GOT A NEW PHONE?', 'THEY CAN PICK THEIR NAME AGAIN', Object.entries(S.room.players).filter(([p]) => p !== S.pid).map(([p, v]) => [p, v.name]), 'release-pick'); break;
+      case 'release-pick': await E.releaseName(db, code, pid); closeModal(); toast(`${nameOf(pid)} can rejoin`); break;
+      case 'give-host': chooser('WHO SHOULD HOST?', 'NEW HOST', Object.entries(S.room.players).filter(([p, v]) => p !== S.pid && v.approved).map(([p, v]) => [p, v.name]), 'give-pick'); break;
+      case 'give-pick': await E.transferHost(db, code, pid); closeModal(); break;
+      case 'take-host': openModal('take', `<div class="card" style="text-align:center"><p class="big" style="font-size:24px">TAKE OVER AS HOST?</p><p class="soft">Only if ${esc(nameOf(S.room.host))}'s phone died.</p><div class="grid2"><button class="btn" data-act="take-yes">YES</button><button class="btn ghost" data-act="close">NO</button></div></div>`); break;
+      case 'take-yes': await E.transferHost(db, code, S.pid); closeModal(); break;
+      case 'reset': if (confirm('Reset all scores?')) { await E.resetScores(db, code); } closeModal(); break;
+    }
+  } catch (e) { toast(e.message || 'Something went wrong'); }
+});
+
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter' && ev.target.id === 'code') document.querySelector('[data-act="find"]')?.click();
+});
+
+// ---------- demo mode: fake players so the screens can be tried on one phone ----------
+async function setupDemo() {
+  const db = S.db, code = 'DEMO';
+  await E.createRoom(db, code, { hostName: 'Javi', uid: S.uid, zone: JOINVILLE.zone, jail: JOINVILLE.jail, settings: { hideSec: 60, seekSec: 600 } });
+  for (const n of E.ROSTER.slice(1, 10)) { await E.requestJoin(db, code, n, 'bot-' + n); await E.approve(db, code, E.pidOf(n), true); }
+  await E.requestJoin(db, code, 'Stacey', 'bot-Stacey');
+  S.home.code = code;
+  localStorage.setItem('mh', JSON.stringify({ code, pid: 'javi' }));
+  enterRoom(code, 'javi');
+  setInterval(async () => {
+    const room = await db.get(`rooms/${code}`);
+    for (const [h, c] of Object.entries(room?.catches || {})) if (c.status === 'pending' && h !== 'javi' && db.now() - c.t > 3000) await E.answerCatch(db, code, h, true);
+    for (const [p, r] of Object.entries(room?.rescues || {})) if (r.status === 'pending' && p !== 'javi' && db.now() - r.t > 3000) await E.answerRescue(db, code, p, true);
+    if (E.effectivePhase(room?.round, db.now()) === 'seek' && Math.random() < 0.08) {
+      const seekers = Object.entries(room.state).filter(([p, v]) => v.status === 'seeker' && p !== 'javi').map(([p]) => p);
+      const free = Object.entries(room.state).filter(([, v]) => v.status === 'free').map(([p]) => p);
+      if (seekers.length && free.length) await E.tagHider(db, code, seekers[0], free[Math.floor(Math.random() * free.length)]);
+    }
+  }, 1000);
+}
+
+if (DEMO) window.__mh = { S, E };
+init();

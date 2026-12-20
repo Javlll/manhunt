@@ -1,0 +1,381 @@
+// Manhunt Live game engine. Every rule lives here, written against the small db API
+// in db.js, so phones and the simulation run exactly the same code.
+
+export const ROSTER = ['Javi', 'Jeran', 'Michelle', 'Alisson', 'Tall Brian', 'Short Brian',
+  'Esiake', 'Miles', 'Massion', 'Tami', 'Stacey'];
+export const pidOf = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+export const TEAM_NAME = { red: 'Candy Cane', green: 'Mistletoe' };
+
+export const DEFAULTS = { hideSec: 120, seekSec: 900, catchRemindSec: 15, catchAutoSec: 30, rescueExpireSec: 30 };
+export const POINTS = { catch: 3, rescue: 3, perMinute: 1, surviveRound: 5 };
+
+const R = (code) => `rooms/${code}`;
+const ACTIVE = ['hide', 'seek'];
+
+export function effectivePhase(round, now) {
+  if (!round) return 'lobby';
+  if (round.phase === 'hide' && now >= round.seekStart) return 'seek';
+  return round.phase;
+}
+
+export function makeCode(rng = Math.random) {
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  return Array.from({ length: 4 }, () => A[Math.floor(rng() * A.length)]).join('');
+}
+
+// ---------- room + joining ----------
+export async function createRoom(db, code, { hostName, uid, zone, jail, settings } = {}) {
+  const hostPid = pidOf(hostName);
+  const room = {
+    createdAt: db.now(),
+    host: hostPid,
+    settings: { ...DEFAULTS, ...(settings || {}) },
+    roster: Object.fromEntries(ROSTER.map((n) => [pidOf(n), n])),
+    round: { n: 0, phase: 'lobby' },
+    zone: zone || null,
+    jail: jail || null,
+    players: { [hostPid]: { name: hostName, uid: uid || 'host', approved: true, playing: true, joinedAt: db.now() } },
+  };
+  const res = await db.tx(R(code), (cur) => (cur ? undefined : room));
+  if (!res.committed) throw new Error('Room code already in use');
+  return code;
+}
+
+export async function addRosterName(db, code, name) {
+  const pid = pidOf(name);
+  if (!pid) return null;
+  await db.set(`${R(code)}/roster/${pid}`, name.trim());
+  return pid;
+}
+
+// returns 'approved' | 'pending' | 'taken'
+export async function requestJoin(db, code, name, uid) {
+  const pid = pidOf(name);
+  let outcome = 'taken';
+  await db.tx(`${R(code)}/players/${pid}`, (cur) => {
+    if (cur && cur.uid !== uid) { outcome = 'taken'; return undefined; }
+    if (cur) { outcome = cur.approved ? 'approved' : 'pending'; return undefined; }
+    outcome = 'pending';
+    return { name, uid, approved: false, playing: true, joinedAt: db.now() };
+  });
+  return { pid, outcome };
+}
+
+export async function approve(db, code, pid, ok) {
+  if (ok) await db.update(`${R(code)}/players/${pid}`, { approved: true });
+  else await db.remove(`${R(code)}/players/${pid}`);
+}
+
+// host frees a name so someone can rejoin from a new phone
+export async function releaseName(db, code, pid) {
+  await db.update(`${R(code)}/players/${pid}`, { uid: null, approved: false });
+}
+
+export async function setPlaying(db, code, pid, playing) {
+  await db.update(`${R(code)}/players/${pid}`, { playing: !!playing });
+}
+
+export async function transferHost(db, code, pid) {
+  await db.set(`${R(code)}/host`, pid);
+  await log(db, code, `${await nameOf(db, code, pid)} is now the host`);
+}
+
+export async function setJail(db, code, point) { await db.set(`${R(code)}/jail`, point); }
+export async function setSetting(db, code, key, val) { await db.set(`${R(code)}/settings/${key}`, val); }
+
+// ---------- teams ----------
+// keepApart: array of [pidA, pidB] pairs that must be on different teams
+export function shuffleTeams(pids, keepApart = [], rng = Math.random) {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const a = [...pids];
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    const half = Math.ceil(a.length / 2);
+    const teams = {};
+    a.forEach((p, i) => { teams[p] = i < half ? 'green' : 'red'; });
+    const ok = keepApart.every(([x, y]) => !(x in teams) || !(y in teams) || teams[x] !== teams[y]);
+    if (ok) return teams;
+  }
+  throw new Error('Could not split teams with those rules');
+}
+
+function teamSizes(teams, pids) {
+  const s = { red: 0, green: 0 };
+  pids.forEach((p) => { if (teams[p]) s[teams[p]]++; });
+  return s;
+}
+
+// ---------- rounds ----------
+export async function startRound(db, code, { reshuffle = false, keepApart = [], rng = Math.random } = {}) {
+  const room = await db.get(R(code));
+  if (!room) throw new Error('No room');
+  const now = db.now();
+  const ph = effectivePhase(room.round, now);
+  if (ACTIVE.includes(ph)) throw new Error('A round is already running');
+  const players = room.players || {};
+  const pids = Object.keys(players).filter((p) => players[p].approved && players[p].playing);
+  if (pids.length < 2) throw new Error('Need at least 2 players');
+
+  let teams = { ...(room.teams || {}) };
+  const missing = pids.some((p) => !teams[p]);
+  if (reshuffle || missing) teams = shuffleTeams(pids, keepApart, rng);
+  const sizes = teamSizes(teams, pids);
+  if (!sizes.red || !sizes.green) { teams = shuffleTeams(pids, keepApart, rng); }
+  const sz = teamSizes(teams, pids);
+
+  // hiders get the extra person: the smaller team seeks; on even teams the roles swap each round
+  let seekTeam;
+  if (sz.red !== sz.green) seekTeam = sz.red < sz.green ? 'red' : 'green';
+  else seekTeam = room.round && room.round.seekTeam === 'red' ? 'green' : 'red';
+
+  const s = room.settings || DEFAULTS;
+  const seekStart = now + s.hideSec * 1000;
+  const round = {
+    n: (room.round?.n || 0) + 1, phase: 'hide', seekTeam,
+    hideStart: now, seekStart, endsAt: seekStart + s.seekSec * 1000,
+    winner: null, endReason: null, scored: false,
+  };
+  const res = await db.tx(`${R(code)}/round`, (cur) => {
+    if (cur && ACTIVE.includes(effectivePhase(cur, now))) return undefined;
+    return round;
+  });
+  if (!res.committed) throw new Error('A round is already running');
+
+  const state = {};
+  Object.keys(players).forEach((p) => {
+    if (!players[p].approved) return;
+    if (!pids.includes(p)) { state[p] = { role: 'watch', status: 'watch' }; return; }
+    const role = teams[p] === seekTeam ? 'seeker' : 'hider';
+    state[p] = role === 'seeker'
+      ? { role, status: 'seeker' }
+      : { role, status: 'free', freeSince: seekStart, freeMs: 0 };
+  });
+  await db.update(R(code), { teams, state, catches: null, rescues: null });
+  await log(db, code, `Round ${round.n}: Team ${TEAM_NAME[seekTeam]} seeks`);
+  return round;
+}
+
+function freeHiders(state) {
+  return Object.entries(state || {}).filter(([, v]) => v.role === 'hider' && v.status === 'free').map(([k]) => k);
+}
+
+export async function endRound(db, code, winner, reason, extra = {}) {
+  const now = db.now();
+  const res = await db.tx(`${R(code)}/round`, (cur) => {
+    if (!cur || !ACTIVE.includes(effectivePhase(cur, now))) return undefined;
+    return { ...cur, phase: 'over', winner, endReason: reason, endedAt: now, ...extra };
+  });
+  if (!res.committed) return false;
+  const label = { seekers: 'Seekers win!', hiders: 'Hiders win!', none: 'No winner' }[winner];
+  await log(db, code, `Round over: ${label}${reason ? ' (' + reason + ')' : ''}`);
+  await scoreRound(db, code);
+  return true;
+}
+
+async function scoreRound(db, code) {
+  const g = await db.tx(`${R(code)}/round/scored`, (cur) => (cur ? undefined : true));
+  if (!g.committed) return;
+  const room = await db.get(R(code));
+  const round = room.round;
+  if (round.winner !== 'seekers' && round.winner !== 'hiders') return; // stopped or last hider quit: no survival points
+  const end = round.endedAt;
+  for (const [pid, st] of Object.entries(room.state || {})) {
+    if (st.role !== 'hider') continue;
+    let ms = st.freeMs || 0;
+    if (st.status === 'free') ms += Math.max(0, end - Math.max(st.freeSince, round.seekStart));
+    const mins = Math.floor(ms / 60000);
+    const survived = st.status === 'free' && round.winner === 'hiders';
+    await bump(db, code, pid, {
+      pts: mins * POINTS.perMinute + (survived ? POINTS.surviveRound : 0),
+      survivedMin: mins, survivedRounds: survived ? 1 : 0,
+    });
+  }
+}
+
+export async function checkRoundEnd(db, code) {
+  const room = await db.get(R(code));
+  if (!room || !ACTIVE.includes(effectivePhase(room.round, db.now()))) return;
+  if (freeHiders(room.state).length === 0) {
+    const anyCaught = Object.values(room.state || {}).some((v) => v.role === 'hider' && v.status === 'jail');
+    if (anyCaught) await endRound(db, code, 'seekers', 'everyone caught');
+    else await endRound(db, code, 'none', 'no hiders left');
+  }
+}
+
+// ---------- catches (first tap wins, hider confirms, auto after 30 s) ----------
+export async function tagHider(db, code, seekerPid, hiderPid) {
+  const room = await db.get(R(code));
+  const now = db.now();
+  if (effectivePhase(room?.round, now) !== 'seek') return { ok: false, reason: 'Seeking has not started' };
+  const s = room.state?.[seekerPid], h = room.state?.[hiderPid];
+  if (!s || s.status !== 'seeker') return { ok: false, reason: 'Only seekers can tag' };
+  if (!h || h.status !== 'free') return { ok: false, reason: 'That player is not free' };
+  let reason = '';
+  const res = await db.tx(`${R(code)}/catches/${hiderPid}`, (cur) => {
+    if (cur && cur.status === 'pending') { reason = 'Someone already tagged them'; return undefined; }
+    return { seeker: seekerPid, t: now, status: 'pending' };
+  });
+  if (!res.committed) return { ok: false, reason };
+  return { ok: true };
+}
+
+export async function answerCatch(db, code, hiderPid, yes, how = 'hider') {
+  const now = db.now();
+  let seeker = null;
+  const res = await db.tx(`${R(code)}/catches/${hiderPid}`, (cur) => {
+    if (!cur || cur.status !== 'pending') return undefined;
+    seeker = cur.seeker;
+    return { ...cur, status: yes ? (how === 'auto' ? 'auto' : 'yes') : 'no', resolvedAt: now };
+  });
+  if (!res.committed) return false;
+  if (!yes) { await log(db, code, `${await nameOf(db, code, hiderPid)} says they weren't tagged`); return true; }
+  let jailed = false;
+  await db.tx(`${R(code)}/state/${hiderPid}`, (st) => {
+    if (!st || st.status !== 'free') return undefined;
+    jailed = true;
+    return { ...st, status: 'jail', caughtAt: now, caughtBy: seeker,
+      freeMs: (st.freeMs || 0) + Math.max(0, now - st.freeSince), freeSince: null };
+  });
+  if (!jailed) return true;
+  await bump(db, code, seeker, { pts: POINTS.catch, catches: 1 });
+  await bump(db, code, hiderPid, { jailed: 1 });
+  await log(db, code, `${await nameOf(db, code, seeker)} caught ${await nameOf(db, code, hiderPid)}${how === 'auto' ? ' (auto)' : ''}`);
+  await checkRoundEnd(db, code);
+  return true;
+}
+
+// ---------- rescues (free hider tags a prisoner at jail, prisoner confirms) ----------
+export async function rescue(db, code, rescuerPid, prisonerPid) {
+  const room = await db.get(R(code));
+  const now = db.now();
+  if (effectivePhase(room?.round, now) !== 'seek') return { ok: false, reason: 'Not during seeking' };
+  if (room.state?.[rescuerPid]?.status !== 'free') return { ok: false, reason: 'Only free hiders can rescue' };
+  if (room.state?.[prisonerPid]?.status !== 'jail') return { ok: false, reason: 'They are not in jail' };
+  let reason = '';
+  const res = await db.tx(`${R(code)}/rescues/${prisonerPid}`, (cur) => {
+    if (cur && cur.status === 'pending') { reason = 'Someone is already freeing them'; return undefined; }
+    return { rescuer: rescuerPid, t: now, status: 'pending' };
+  });
+  return res.committed ? { ok: true } : { ok: false, reason };
+}
+
+export async function answerRescue(db, code, prisonerPid, yes) {
+  const now = db.now();
+  let rescuer = null;
+  const res = await db.tx(`${R(code)}/rescues/${prisonerPid}`, (cur) => {
+    if (!cur || cur.status !== 'pending') return undefined;
+    rescuer = cur.rescuer;
+    return { ...cur, status: yes ? 'yes' : 'no', resolvedAt: now };
+  });
+  if (!res.committed || !yes) return res.committed;
+  const room = await db.get(R(code));
+  if (effectivePhase(room.round, now) !== 'seek' || room.state?.[rescuer]?.status !== 'free') return false;
+  let freed = false;
+  await db.tx(`${R(code)}/state/${prisonerPid}`, (st) => {
+    if (!st || st.status !== 'jail') return undefined;
+    freed = true;
+    return { ...st, status: 'free', freeSince: now, caughtAt: null, caughtBy: null };
+  });
+  if (!freed) return false;
+  await bump(db, code, rescuer, { pts: POINTS.rescue, rescues: 1 });
+  await log(db, code, `${await nameOf(db, code, rescuer)} freed ${await nameOf(db, code, prisonerPid)}!`);
+  return true;
+}
+
+// ---------- quitting + emergency stop ----------
+export async function imOut(db, code, pid) {
+  const now = db.now();
+  let wasHider = false, wasSeeker = false;
+  await db.tx(`${R(code)}/state/${pid}`, (st) => {
+    if (!st || st.status === 'out' || st.status === 'watch') return undefined;
+    wasHider = st.role === 'hider'; wasSeeker = st.role === 'seeker';
+    const add = st.status === 'free' ? Math.max(0, now - st.freeSince) : 0;
+    return { ...st, status: 'out', outAt: now, freeMs: (st.freeMs || 0) + add, freeSince: null };
+  });
+  await db.tx(`${R(code)}/catches/${pid}`, (c) => (c && c.status === 'pending' ? { ...c, status: 'cancelled' } : undefined));
+  await log(db, code, `${await nameOf(db, code, pid)} is out this round`);
+  const room = await db.get(R(code));
+  if (!ACTIVE.includes(effectivePhase(room.round, now))) return;
+  if (wasHider && freeHiders(room.state).length === 0) await endRound(db, code, 'none', 'last hider left');
+  if (wasSeeker && !Object.values(room.state).some((v) => v.status === 'seeker')) await endRound(db, code, 'none', 'no seekers left');
+}
+
+export async function emergencyStop(db, code, pid) {
+  const who = await nameOf(db, code, pid);
+  return endRound(db, code, 'none', 'stopped', { stoppedBy: who });
+}
+
+// ---------- referee loop (runs on the host phone every second) ----------
+export async function tick(db, code) {
+  const room = await db.get(R(code));
+  if (!room) return;
+  const now = db.now();
+  const s = room.settings || DEFAULTS;
+  const ph = effectivePhase(room.round, now);
+  if (room.round?.phase === 'hide' && ph === 'seek') {
+    await db.tx(`${R(code)}/round/phase`, (cur) => (cur === 'hide' ? 'seek' : undefined));
+    await log(db, code, 'SEEKERS GO!');
+  }
+  for (const [hider, c] of Object.entries(room.catches || {})) {
+    if (c.status === 'pending' && now - c.t >= s.catchAutoSec * 1000) await answerCatch(db, code, hider, true, 'auto');
+  }
+  for (const [p, r] of Object.entries(room.rescues || {})) {
+    if (r.status === 'pending' && now - r.t >= s.rescueExpireSec * 1000) {
+      await db.tx(`${R(code)}/rescues/${p}`, (cur) => (cur && cur.status === 'pending' ? { ...cur, status: 'expired' } : undefined));
+    }
+  }
+  const fresh = await db.get(`${R(code)}/round`);
+  if (effectivePhase(fresh, now) === 'seek' && now >= fresh.endsAt) {
+    const st = await db.get(`${R(code)}/state`);
+    await endRound(db, code, freeHiders(st).length ? 'hiders' : 'seekers', "time's up");
+  }
+}
+
+// ---------- scores ----------
+async function bump(db, code, pid, add) {
+  if (!pid) return;
+  await db.tx(`${R(code)}/scores/${pid}`, (cur) => {
+    const v = { pts: 0, catches: 0, rescues: 0, jailed: 0, survivedMin: 0, survivedRounds: 0, dist: 0, ...(cur || {}) };
+    for (const [k, n] of Object.entries(add)) v[k] = (v[k] || 0) + n;
+    return v;
+  });
+}
+
+export async function addDistance(db, code, pid, meters) {
+  if (meters > 0 && meters < 200) await bump(db, code, pid, { dist: Math.round(meters) });
+}
+
+export async function resetScores(db, code) {
+  await db.update(R(code), { scores: null, log: null });
+}
+
+export function leaderboard(room) {
+  const scores = room?.scores || {};
+  const players = room?.players || {};
+  return Object.keys(players).filter((p) => players[p].approved)
+    .map((p) => ({ pid: p, name: players[p].name, ...(scores[p] || {}), pts: scores[p]?.pts || 0 }))
+    .sort((a, b) => b.pts - a.pts || a.name.localeCompare(b.name));
+}
+
+export function awards(room) {
+  const rows = leaderboard(room);
+  const top = (key, label, desc) => {
+    const best = rows.filter((r) => (r[key] || 0) > 0).sort((a, b) => b[key] - a[key])[0];
+    return best ? { label, name: best.name, desc, value: best[key] } : null;
+  };
+  return [
+    top('dist', 'MARATHON', 'Walked the farthest'),
+    top('survivedMin', 'SURVIVOR', 'Most minutes free'),
+    top('catches', 'BLOODHOUND', 'Most catches'),
+    top('rescues', 'HERO', 'Most rescues'),
+    top('jailed', 'JAILBIRD', 'Caught the most'),
+  ].filter(Boolean);
+}
+
+// ---------- misc ----------
+async function nameOf(db, code, pid) {
+  return (await db.get(`${R(code)}/players/${pid}/name`)) || pid;
+}
+
+export async function log(db, code, text) {
+  await db.push(`${R(code)}/log`, { t: db.now(), text });
+}
