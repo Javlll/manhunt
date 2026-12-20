@@ -1,7 +1,9 @@
-import { firebaseDB, memoryDB } from './db.js?v=2';
-import * as E from './engine.js?v=2';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=2';
-import { firebaseConfig } from './firebase-config.js?v=2';
+import { firebaseDB, memoryDB } from './db.js?v=3';
+import * as E from './engine.js?v=3';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=3';
+import * as P from './perks.js?v=3';
+import * as PU from './perks-ui.js?v=3';
+import { firebaseConfig } from './firebase-config.js?v=3';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -17,6 +19,9 @@ const S = {
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const saveSeen = () => localStorage.setItem('mh-seen', JSON.stringify(S.seen));
 const now = () => S.db.now();
+PU.initPerksUI({ S, E, esc, nameOf: (p) => nameOf(p), now: () => now(), render: () => render(), openModal: (k, h) => openModal(k, h),
+  closeModal: () => closeModal(), toast: (m) => toast(m), beep: (a, b) => beep(a, b), phase: () => phase(), myState: () => myState(),
+  chooser: (a, b, c, d) => chooser(a, b, c, d) });
 
 // ---------- sound + buzz ----------
 document.addEventListener('pointerdown', () => {
@@ -112,8 +117,20 @@ function loop() {
   // out of zone buzz every 6 s
   if (['hide', 'seek'].includes(ph) && S.zone === 'out' && Date.now() - S.buzzT > 6000) { S.buzzT = Date.now(); beep(2, 300); }
   if (S.toast && Date.now() - S.toastT > 3500) { S.toast = ''; render(); }
+  const st = myState();
+  PU.perkLoop(st);
+  if (S.loc && Date.now() - (S.zoneT || 0) > 2000) {
+    S.zoneT = Date.now();
+    const z = zoneStatus(S.loc, PU.myZone(), S.loc.acc);
+    if (z !== S.zone) { S.zone = z; render(); }
+  }
+  const sig = JSON.stringify([P.activeEffects(S.room, now()).map(([k, e]) => k + (e.frozenAt ? 'f' : '') + (now() >= (e.revealAt || 0) ? 'r' : '')),
+    P.jailLock(S.room, now())?.until || 0, S.room.perks?.[S.pid]?.held || '', P.spinBlock(S.room, S.pid, now()) === '']);
+  if (sig !== S.effSig) { S.effSig = sig; render(); }
+  if (S.room.settings?.perks && ph === 'seek' && !S.detPre) { S.detPre = 1; PU.preloadDetector(); }
   renderModal();
   updateClocks();
+  PU.updateCompass();
   if (S.distBuf > 0 && Date.now() - (S.distFlush || 0) > 30000 && ['hide', 'seek'].includes(ph)) {
     const d = S.distBuf; S.distBuf = 0; S.distFlush = Date.now();
     E.addDistance(S.db, S.code, S.pid, d).catch(() => {});
@@ -134,6 +151,7 @@ function updateClocks() {
       const left = phase() === 'hide' ? r.seekStart - t : r.endsAt - t;
       el.style.width = Math.max(0, Math.min(100, (left / total) * 100)) + '%';
     }
+    if (kind === 'until') el.textContent = fmt(+arg - t);
     if (kind === 'catch') { const c = S.room?.catches?.[arg]; if (c) el.textContent = Math.max(0, Math.ceil(((S.room.settings?.catchAutoSec || 30) * 1000 - (t - c.t)) / 1000)); }
   });
 }
@@ -155,9 +173,8 @@ function startLocation() {
 function onFix(pos) {
   const p = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy), t: now() };
   S.loc = p; S.locT = Date.now(); S.locErr = null;
-  const zone = S.room?.zone || JOINVILLE.zone;
   const prevZone = S.zone;
-  S.zone = zoneStatus(p, zone, p.acc);
+  S.zone = zoneStatus(p, PU.myZone(), p.acc);
   if (p.acc <= 25) {
     if (S.lastPt) { const d = distM(S.lastPt, p); if (d >= 3 && d < 60) S.distBuf += d; if (d >= 3) S.lastPt = p; } else S.lastPt = p;
   }
@@ -255,7 +272,8 @@ function hostPanel(approved, pending) {
       <p class="muted">Tap a name to sit them out.</p>
       <div class="grid2">${approved.map(([pid, p]) => `<button class="chip ${p.playing ? '' : 'off'}" data-act="toggle" data-pid="${pid}">${esc(p.name)}<span class="dot ${teamDot(pid)}"></span></button>`).join('')}</div>
       ${hasPair ? `<label class="toggle">Keep Javi &amp; Michelle apart<input type="checkbox" id="apart" ${S.seen.apart !== false ? 'checked' : ''}></label>` : ''}
-      <label class="toggle">New teams this round<input type="checkbox" id="reshuffle" ${firstRound ? 'checked disabled' : ''}></label>
+      <label class="toggle">Perks on (try round 1 without)<input type="checkbox" id="perks" ${s.perks ? 'checked' : ''}></label>
+      <label class="toggle">New teams this round<input type="checkbox" id="reshuffle" ${firstRound ? 'checked disabled' : S.reshuffle ? 'checked' : ''}></label>
       <div class="grid2"><label class="label" for="seekmin">SEEK TIME<select id="seekmin" class="field" style="height:44px;font-size:15px">${[10, 15, 20].map((m) => `<option ${s.seekSec === m * 60 ? 'selected' : ''} value="${m}">${m} min</option>`).join('')}</select></label>
       <label class="label" for="hidemin">HIDE TIME<select id="hidemin" class="field" style="height:44px;font-size:15px">${[1, 2, 3].map((m) => `<option ${s.hideSec === m * 60 ? 'selected' : ''} value="${m}">${m} min</option>`).join('')}</select></label></div>
       <button class="btn" data-act="start" ${ready < 2 ? 'disabled' : ''}>START ROUND ${(room.round?.n || 0) + 1}</button>
@@ -303,12 +321,12 @@ function gameView(ph) {
   return `<div class="screen">
     <div class="row between"><p class="label">ROUND ${room.round.n}</p><p class="label">YOU: ${esc(me().name.toUpperCase())}</p></div>
     <div class="role ${st.role}"><div><p class="label" style="color:var(--bg)">${team ? 'TEAM ' + E.TEAM_NAME[team].toUpperCase() : ''}</p><h1>${roleName}</h1></div></div>
-    ${banners}
+    ${banners}${PU.effectBanners(st)}
     <div class="card" style="align-items:center"><p class="label cyan">${ph === 'hide' ? (st.role === 'seeker' ? 'SEEKERS GO IN' : 'HIDE! TIME LEFT') : 'TIME LEFT'}</p>
       <p class="timer" data-clock="round">--:--</p><div class="bar"><div data-clock="bar"></div></div></div>
     <div class="grid2"><div class="stat"><span class="label">HIDERS LEFT</span><b style="color:var(--mint)">${free.length}<span style="font-size:18px;color:var(--muted)">/${hiders.length}</span></b></div>
       <div class="stat"><span class="label">IN JAIL</span><b style="color:var(--coral)">${jailed.length}</b></div></div>
-    ${main}
+    ${main}${PU.perkCard(st, ph)}
     <div class="feed">${feed(3)}</div>
     <div class="spacer"></div>
     <div class="row"><button class="link" style="flex:1" data-act="out">I'm out</button><button class="link danger" style="flex:1" data-act="stop">Stop game</button><button class="link" data-act="more">More</button></div></div>`;
@@ -346,7 +364,7 @@ function feed(n) {
 // ---------- modals ----------
 function renderModal(force) {
   if ((!S.room || !S.pid) && !S.userModal) { $modal.hidden = true; S.modalKey = ''; return; }
-  let key = '', html = '';
+  let key = '', html = '', em = null;
   const c = S.room?.catches?.[S.pid];
   const rs = S.room?.rescues?.[S.pid];
   const st = myState();
@@ -362,6 +380,8 @@ function renderModal(force) {
     html = `<div class="card" style="border-color:var(--mint);text-align:center"><p class="label mint">JAILBREAK</p>
       <p class="big">DID ${esc(nameOf(rs.rescuer).toUpperCase())}<br>TAG YOU OUT?</p>
       <div class="grid2"><button class="btn mint" data-act="rescue-yes">YES, I'M FREE</button><button class="btn ghost" data-act="rescue-no">NO</button></div></div>`;
+  } else if ((em = PU.effectModal(st || {}))) {
+    key = em.key; html = em.html;
   } else if (S.userModal) {
     key = 'user' + S.userModal.key; html = S.userModal.html;
   } else if (r && phase() === 'hide' && !S.seen['safe' + S.code + r.n] && st && st.status !== 'watch') {
@@ -376,7 +396,8 @@ function renderModal(force) {
   if (key !== S.modalKey || force) {
     if (key.startsWith('catch') && key !== S.modalKey) beep(3, 1100);
     if (key.startsWith('rescue') && key !== S.modalKey) beep(2, 990);
-    S.modalKey = key; $modal.innerHTML = html; $modal.hidden = false; updateClocks();
+    if (em && key === em.key && key !== S.modalKey && em.onShow) em.onShow();
+    S.modalKey = key; $modal.innerHTML = html; $modal.hidden = false; updateClocks(); PU.updateCompass();
   }
 }
 
@@ -384,12 +405,13 @@ const TUT = [
   ['YOUR TEAM', 'The colored box at the top says if you are a SEEKER (red) or a HIDER (green). Teams change between rounds.'],
   ['TAGGING', 'Seekers: after a gentle tag, tap I TAGGED SOMEONE and pick who. Their phone asks them to confirm. No answer in 30 seconds counts as caught.'],
   ['JAIL + EXITS', 'Caught? Walk to jail. A free teammate can tag you out. Bathroom or done? Tap I\'m out. Emergency? Tap Stop game.'],
+  ['PERKS', 'When perks are on, take a selfie to spin the wheel (seekers need a teammate in it). Hold 1 perk, spin again every 2 minutes. Seekers can recruit prisoners with a selfie at jail.'],
 ];
 function tutorialHtml(i) {
   const [t, body] = TUT[i];
   return `<div class="card"><div class="steps">${TUT.map((_, j) => `<i class="${j === i ? 'on' : ''}"></i>`).join('')}</div>
-    <p class="label cyan">HOW TO PLAY ${i + 1}/3</p><h2>${t}</h2><p class="soft">${body}</p>
-    <button class="btn" data-act="tut-next">${i < 2 ? 'NEXT' : "LET'S GO"}</button></div>`;
+    <p class="label cyan">HOW TO PLAY ${i + 1}/${TUT.length}</p><h2>${t}</h2><p class="soft">${body}</p>
+    <button class="btn" data-act="tut-next">${i < TUT.length - 1 ? 'NEXT' : "LET'S GO"}</button></div>`;
 }
 
 function openModal(key, html) { S.userModal = { key, html }; renderModal(true); }
@@ -438,6 +460,7 @@ document.addEventListener('click', async (ev) => {
   const act = el.dataset.act, pid = el.dataset.pid;
   const db = S.db, code = S.code;
   try {
+    if (await PU.perkAction(act, el)) { render(); return; }
     switch (act) {
       case 'find': S.home.code = document.getElementById('code').value.trim().toUpperCase(); S.home.hosting = false; await loadRoster(); render(); break;
       case 'host': S.home.hosting = true; S.home.step = 'name'; S.home.msg = ''; render(); break;
@@ -465,11 +488,10 @@ document.addEventListener('click', async (ev) => {
       case 'start': {
         const apartEl = document.getElementById('apart');
         if (apartEl) { S.seen.apart = apartEl.checked; saveSeen(); }
-        const keepApart = apartEl?.checked ? [['javi', 'michelle']] : [];
+        const keepApart = (apartEl ? apartEl.checked : S.seen.apart !== false) ? [['javi', 'michelle']] : [];
         const reshuffle = document.getElementById('reshuffle')?.checked || false;
-        const seek = +document.getElementById('seekmin').value, hide = +document.getElementById('hidemin').value;
-        await E.setSetting(db, code, 'seekSec', seek * 60); await E.setSetting(db, code, 'hideSec', hide * 60);
         await E.startRound(db, code, { reshuffle, keepApart });
+        S.reshuffle = false;
         break;
       }
       case 'qr': qrModal(); break;
@@ -489,7 +511,7 @@ document.addEventListener('click', async (ev) => {
       case 'rescue-yes': await E.answerRescue(db, code, S.pid, true); break;
       case 'rescue-no': await E.answerRescue(db, code, S.pid, false); break;
       case 'safe-ok': S.seen['safe' + code + el.dataset.n] = 1; saveSeen(); renderModal(true); break;
-      case 'tut-next': if ((S.tut || 0) < 2) S.tut = (S.tut || 0) + 1; else { S.seen.tut = 1; S.tut = 0; saveSeen(); } renderModal(true); break;
+      case 'tut-next': if ((S.tut || 0) < TUT.length - 1) S.tut = (S.tut || 0) + 1; else { S.seen.tut = 1; S.tut = 0; saveSeen(); } renderModal(true); break;
       case 'howto': S.userModal = null; S.seen.tut = 0; S.tut = 0; renderModal(true); break;
       case 'out': openModal('out', `<div class="card" style="text-align:center"><p class="big" style="font-size:24px">SIT OUT THIS ROUND?</p><p class="soft">Bathroom break or done. You're back in next round.</p><div class="grid2"><button class="btn" data-act="out-yes">I'M OUT</button><button class="btn ghost" data-act="close">STAY IN</button></div></div>`); break;
       case 'out-yes': closeModal(); await E.imOut(db, code, S.pid); break;
@@ -510,6 +532,19 @@ document.addEventListener('click', async (ev) => {
   } catch (e) { toast(e.message || 'Something went wrong'); }
 });
 
+// host options save the moment they change, so a refresh never resets them
+document.addEventListener('change', async (ev) => {
+  const id = ev.target.id, db = S.db, code = S.code;
+  if (!code || !isHost()) return;
+  try {
+    if (id === 'perks') await E.setSetting(db, code, 'perks', ev.target.checked);
+    if (id === 'seekmin') await E.setSetting(db, code, 'seekSec', +ev.target.value * 60);
+    if (id === 'hidemin') await E.setSetting(db, code, 'hideSec', +ev.target.value * 60);
+    if (id === 'reshuffle') S.reshuffle = ev.target.checked;
+    if (id === 'apart') { S.seen.apart = ev.target.checked; saveSeen(); }
+  } catch (e) { toast(e.message); }
+});
+
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Enter' && ev.target.id === 'code') document.querySelector('[data-act="find"]')?.click();
 });
@@ -523,6 +558,21 @@ async function setupDemo() {
   S.home.code = code;
   localStorage.setItem('mh', JSON.stringify({ code, pid: 'javi' }));
   enterRoom(code, 'javi');
+  // fake GPS: me near jail, bots wandering around the park
+  const jail = JOINVILLE.jail, z = JOINVILLE.zone;
+  const lats = z.map((p) => p.lat), lngs = z.map((p) => p.lng);
+  const botPos = {};
+  S.locOn = true;
+  setInterval(() => {
+    onFix({ coords: { latitude: jail.lat + 0.0001, longitude: jail.lng + 0.0001, accuracy: 8 } });
+    for (const n of E.ROSTER.slice(1, 10)) {
+      const pid = E.pidOf(n);
+      const cur = botPos[pid] || { lat: Math.min(...lats) + Math.random() * (Math.max(...lats) - Math.min(...lats)) * 0.8 + 0.0002, lng: Math.min(...lngs) + Math.random() * (Math.max(...lngs) - Math.min(...lngs)) * 0.8 + 0.0002 };
+      cur.lat += (Math.random() - 0.5) * 0.00008; cur.lng += (Math.random() - 0.5) * 0.00008;
+      botPos[pid] = cur;
+      db.set(`rooms/${code}/locs/${pid}`, { lat: cur.lat, lng: cur.lng, acc: 8, t: db.now(), zone: 'in' });
+    }
+  }, 2000);
   setInterval(async () => {
     const room = await db.get(`rooms/${code}`);
     for (const [h, c] of Object.entries(room?.catches || {})) if (c.status === 'pending' && h !== 'javi' && db.now() - c.t > 3000) await E.answerCatch(db, code, h, true);

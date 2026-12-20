@@ -1,0 +1,206 @@
+// Perk wheels, recruiting and the camping check. Same db API as engine.js.
+import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=3';
+export { catchCut } from './engine.js?v=3';
+
+const R = (code) => `rooms/${code}`;
+const SPIN_COOLDOWN = 120000;
+
+export const SEEKER_WHEEL = [
+  ['radar', 5], ['compass', 10], ['hotcold', 15], ['jingle', 15], ['jammer', 10], ['gas', 10], ['nothing', 25], ['snowed', 10],
+];
+export const HIDER_WHEEL = [
+  ['invis', 5], ['sight', 15], ['closest', 20], ['ghost', 10], ['hotfeet', 10], ['nothing', 25], ['exposed', 15],
+];
+export const PERK = {
+  radar: { name: 'RADAR', desc: 'See every hider for 2 seconds. Hiders with Ghost Mode get 5 seconds to block it.' },
+  compass: { name: 'COMPASS', desc: 'An arrow points to the closest hider for 20 seconds.' },
+  hotcold: { name: 'HOT & COLD', desc: '30 seconds of cold to HOT as you get closer to a hider.' },
+  jingle: { name: 'JINGLE BELLS', desc: 'A random hider\'s phone plays HO HO HO and flashes.' },
+  jammer: { name: 'JAMMER', desc: 'Hiders can\'t spin or use perks for 1 minute. Ghost Mode still works.' },
+  gas: { name: 'GAS CLOSES IN', desc: 'The zone shrinks for everyone for 1 minute.' },
+  nothing: { name: 'NOTHING', desc: 'Better luck next time.' },
+  snowed: { name: 'SNOWED IN', desc: 'Backfire! Don\'t move for 15 seconds. Hiders know.' },
+  invis: { name: 'INVISIBILITY', desc: '20 seconds where tags don\'t count.' },
+  sight: { name: 'SEEKER SIGHT', desc: 'See every seeker for 2 seconds.' },
+  closest: { name: 'CLOSEST SEEKER', desc: 'See how far the closest seeker is.' },
+  ghost: { name: 'GHOST MODE', desc: 'Block one Radar scan. You\'ll get a popup when a seeker scans.' },
+  hotfeet: { name: 'HOT FEET', desc: 'Your zone grows 50% for 1 minute, then shrinks back.' },
+  exposed: { name: 'EXPOSED!', desc: 'Backfire! Seekers see your spot for 2 seconds.' },
+};
+// how long each effect lasts (ms)
+export const DUR = { radar: 2000, compass: 20000, hotcold: 30000, jingle: 6000, jammer: 60000, gas: 60000, snowed: 15000,
+  invis: 20000, sight: 2000, closest: 6000, hotfeet: 75000, exposed: 2000, campfreeze: 20000 };
+export const GHOST_WINDOW = 5000, INVIS_MAX_FREEZE = 15000, RECRUIT_LOCK = 60000, CAMP_SEC = 60;
+const INSTANT = new Set(['nothing', 'snowed', 'exposed']);
+
+export function activeEffects(room, now, type) {
+  return Object.entries(room?.effects || {}).filter(([, e]) => now < e.until && (!type || e.type === type));
+}
+export function isJammed(room, now) { return activeEffects(room, now, 'jammer').length > 0; }
+export function gasOn(room, now) { return activeEffects(room, now, 'gas').length > 0; }
+export function jailLock(room, now) { const l = room?.jailLock; return l && now < l.until ? l : null; }
+export function isInvisible(room, pid, now) { return activeEffects(room, now, 'invis').some(([, e]) => e.by === pid); }
+export function isFrozen(room, pid, now) { return activeEffects(room, now).some(([, e]) => (e.type === 'snowed' || e.type === 'campfreeze') && e.by === pid); }
+
+export function wheelFor(room, role) {
+  if (role === 'seeker') return room?.comboUsed ? SEEKER_WHEEL.filter(([k]) => k !== 'radar' && k !== 'jammer') : SEEKER_WHEEL;
+  return HIDER_WHEEL;
+}
+export function pick(wheel, rng = Math.random) {
+  const total = wheel.reduce((a, [, w]) => a + w, 0);
+  let x = rng() * total;
+  for (const [k, w] of wheel) { if ((x -= w) < 0) return k; }
+  return wheel[wheel.length - 1][0];
+}
+
+// can this player spin right now? returns '' if yes, else the reason
+export function spinBlock(room, pid, now) {
+  if (!room?.settings?.perks) return 'Perks are off';
+  if (effectivePhase(room.round, now) !== 'seek') return 'Perks unlock when seeking starts';
+  const st = room.state?.[pid];
+  if (!st || !['seeker', 'free'].includes(st.status)) return 'Not right now';
+  if (st.role === 'hider' && isJammed(room, now)) return 'Perks jammed!';
+  if (isFrozen(room, pid, now)) return 'You\'re frozen';
+  const p = room.perks?.[pid];
+  if (p?.nextSpinAt && now < p.nextSpinAt) return 'cooldown';
+  return '';
+}
+
+export async function spin(db, code, pid, rng = Math.random) {
+  const room = await db.get(R(code));
+  const now = db.now();
+  const why = spinBlock(room, pid, now);
+  if (why) return { ok: false, reason: why };
+  const role = room.state[pid].role;
+  const perk = pick(wheelFor(room, role), rng);
+  const res = await db.tx(`${R(code)}/perks/${pid}`, (cur) => {
+    const c = cur || {};
+    if (c.nextSpinAt && now < c.nextSpinAt) return undefined;
+    return { ...c, held: INSTANT.has(perk) ? null : perk, nextSpinAt: now + SPIN_COOLDOWN, spins: (c.spins || 0) + 1, last: perk };
+  });
+  if (!res.committed) return { ok: false, reason: 'cooldown' };
+  await bump(db, code, pid, { spins: 1 });
+  if (perk === 'snowed' || perk === 'exposed') {
+    await addEffect(db, code, { type: perk, by: pid, t: now, until: now + DUR[perk] });
+    await bump(db, code, pid, { unlucky: 1 });
+    await log(db, code, perk === 'snowed' ? 'A seeker got Snowed In!' : 'A hider got Exposed!');
+  }
+  return { ok: true, perk };
+}
+
+async function addEffect(db, code, e) { return db.push(`${R(code)}/effects`, e); }
+
+export async function usePerk(db, code, pid) {
+  const room = await db.get(R(code));
+  const now = db.now();
+  if (effectivePhase(room?.round, now) !== 'seek') return { ok: false, reason: 'Not during hide time' };
+  const st = room.state?.[pid];
+  if (!st || !['seeker', 'free'].includes(st.status)) return { ok: false, reason: 'Not right now' };
+  const held = room.perks?.[pid]?.held;
+  if (!held) return { ok: false, reason: 'No perk' };
+  if (held === 'ghost') return { ok: false, reason: 'Ghost Mode works by itself when a seeker scans' };
+  if (st.role === 'hider' && isJammed(room, now)) return { ok: false, reason: 'Perks jammed!' };
+  const res = await db.tx(`${R(code)}/perks/${pid}/held`, (cur) => (cur === held ? null : undefined));
+  if (!res.committed) return { ok: false, reason: 'Already used' };
+  const e = { type: held, by: pid, t: now, until: now + DUR[held] };
+  if (held === 'radar') {
+    e.revealAt = now + GHOST_WINDOW; e.until = e.revealAt + DUR.radar;
+    if (isJammed(room, now)) await db.set(`${R(code)}/comboUsed`, true);
+  }
+  if (held === 'jammer' && activeEffects(room, now, 'radar').length) await db.set(`${R(code)}/comboUsed`, true);
+  if (held === 'jingle') {
+    const free = Object.entries(room.state).filter(([, v]) => v.status === 'free').map(([k]) => k);
+    if (!free.length) return { ok: true, perk: held, note: 'No hiders left' };
+    e.target = free[Math.floor(Math.random() * free.length)];
+  }
+  if (held === 'gas') {
+    for (const [k, h] of activeEffects(room, now, 'hotfeet')) await db.set(`${R(code)}/effects/${k}/until`, now);
+  }
+  const key = await addEffect(db, code, e);
+  const msg = { radar: 'A seeker is scanning with Radar!', jammer: 'Perks jammed for 1 minute!', gas: 'GAS! The zone is shrinking!',
+    jingle: 'Jingle Bells! Listen for HO HO HO', invis: null, hotfeet: null, compass: null, hotcold: null, sight: null, closest: null }[held];
+  if (msg) await log(db, code, msg);
+  return { ok: true, perk: held, key };
+}
+
+// Ghost Mode: tap within 5 s of a Radar scan to stay hidden
+export async function ghostDodge(db, code, pid, effectKey) {
+  const now = db.now();
+  const e = await db.get(`${R(code)}/effects/${effectKey}`);
+  if (!e || e.type !== 'radar' || now >= e.revealAt) return false;
+  const res = await db.tx(`${R(code)}/perks/${pid}/held`, (cur) => (cur === 'ghost' ? null : undefined));
+  if (!res.committed) return false;
+  await db.set(`${R(code)}/effects/${effectKey}/ghosted/${pid}`, true);
+  await bump(db, code, pid, { pts: 2, ghosts: 1 });
+  return true;
+}
+
+// Invisibility: the hider's phone keeps it frozen at 1 s while a seeker is close (max 15 s)
+export async function holdInvis(db, code, effectKey) {
+  const now = db.now();
+  await db.tx(`${R(code)}/effects/${effectKey}`, (e) => {
+    if (!e || e.type !== 'invis') return undefined;
+    const frozenAt = e.frozenAt || now;
+    if (now - frozenAt >= INVIS_MAX_FREEZE) return { ...e, until: now };
+    return { ...e, frozenAt, until: Math.max(e.until, now + 1200) };
+  });
+}
+export async function endInvis(db, code, effectKey) {
+  await db.set(`${R(code)}/effects/${effectKey}/until`, db.now());
+}
+
+// ---------- recruiting ----------
+export async function startRecruit(db, code, seekerPid) {
+  const room = await db.get(R(code));
+  const now = db.now();
+  if (effectivePhase(room?.round, now) !== 'seek') return { ok: false, reason: 'Not during hide time' };
+  if (room.state?.[seekerPid]?.status !== 'seeker') return { ok: false, reason: 'Only seekers can recruit' };
+  if (!Object.values(room.state).some((v) => v.status === 'jail')) return { ok: false, reason: 'Nobody in jail' };
+  let reason = 'Someone is already recruiting';
+  const res = await db.tx(`${R(code)}/jailLock`, (cur) => (cur && now < cur.until ? undefined : { by: seekerPid, t: now, until: now + RECRUIT_LOCK }));
+  if (!res.committed) return { ok: false, reason };
+  await log(db, code, 'Jail is guarded: recruiting in progress');
+  return { ok: true };
+}
+
+export async function recruit(db, code, seekerPid, pids) {
+  const now = db.now();
+  const room = await db.get(R(code));
+  const lock = jailLock(room, now);
+  if (!lock || lock.by !== seekerPid) return { ok: false, reason: 'Recruit time ran out' };
+  let n = 0;
+  for (const p of pids) {
+    let did = false;
+    await db.tx(`${R(code)}/state/${p}`, (st) => {
+      if (!st || st.status !== 'jail') return undefined;
+      did = true;
+      return { ...st, role: 'seeker', status: 'seeker', recruited: true, recruitedBy: seekerPid };
+    });
+    if (did) { n++; await bump(db, code, seekerPid, { pts: 2, recruits: 1 }); }
+  }
+  await db.set(`${R(code)}/jailLock`, null);
+  if (n) await log(db, code, `${n} prisoner${n > 1 ? 's' : ''} joined the seekers!`);
+  await checkRoundEnd(db, code);
+  return { ok: n > 0, count: n, reason: n ? '' : 'Nobody was recruited' };
+}
+
+export async function cancelRecruit(db, code, seekerPid) {
+  await db.tx(`${R(code)}/jailLock`, (cur) => (cur && cur.by === seekerPid ? null : undefined));
+}
+
+// ---------- camping check ----------
+export async function campingRelease(db, code, seekerPid) {
+  const now = db.now();
+  const room = await db.get(R(code));
+  if (effectivePhase(room?.round, now) !== 'seek') return 0;
+  let n = 0;
+  for (const [p, st] of Object.entries(room.state || {})) {
+    if (st.status !== 'jail') continue;
+    let did = false;
+    await db.tx(`${R(code)}/state/${p}`, (s) => { did = !!(s && s.status === 'jail'); return did ? { ...s, status: 'free', freeSince: now, caughtAt: null, caughtBy: null } : undefined; });
+    if (did) n++;
+  }
+  await addEffect(db, code, { type: 'campfreeze', by: seekerPid, t: now, until: now + DUR.campfreeze });
+  await log(db, code, `A seeker camped the jail: ${n} prisoner${n === 1 ? '' : 's'} free! Seeker frozen 20 s`);
+  return n;
+}

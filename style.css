@@ -75,3 +75,9 @@ input.code{font-family:var(--hd);font-size:26px;letter-spacing:8px;text-align:ce
 @media (prefers-reduced-motion:no-preference){.pulse{animation:pulse 1s infinite alternate}@keyframes pulse{from{opacity:1}to{opacity:.55}}}
 .toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 12px);z-index:20;max-width:440px;width:calc(100% - 36px)}
 select.field{appearance:none;-webkit-appearance:none;color:var(--text);margin-top:6px;display:block}
+#layer{position:fixed;inset:0;background:rgba(5,3,15,.94);display:flex;align-items:center;justify-content:center;padding:18px;z-index:30}
+#layer[hidden]{display:none}
+#layer .card{width:100%;max-width:440px;max-height:94dvh;overflow:auto}
+.flash{animation:flash .25s steps(2) infinite}
+@keyframes flash{0%{background:#FFD23F;color:#0E0B1F}100%{background:#FF6B6B;color:#0E0B1F}}
+@media (prefers-reduced-motion:reduce){.flash{animation:none;background:#FFD23F;color:#0E0B1F}}

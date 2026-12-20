@@ -6,7 +6,7 @@ export const ROSTER = ['Javi', 'Jeran', 'Michelle', 'Alisson', 'Tall Brian', 'Sh
 export const pidOf = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 export const TEAM_NAME = { red: 'Candy Cane', green: 'Mistletoe' };
 
-export const DEFAULTS = { hideSec: 120, seekSec: 900, catchRemindSec: 15, catchAutoSec: 30, rescueExpireSec: 30 };
+export const DEFAULTS = { perks: false, hideSec: 120, seekSec: 900, catchRemindSec: 15, catchAutoSec: 30, rescueExpireSec: 30 };
 export const POINTS = { catch: 3, rescue: 3, perMinute: 1, surviveRound: 5 };
 
 const R = (code) => `rooms/${code}`;
@@ -149,7 +149,7 @@ export async function startRound(db, code, { reshuffle = false, keepApart = [], 
       ? { role, status: 'seeker' }
       : { role, status: 'free', freeSince: seekStart, freeMs: 0 };
   });
-  await db.update(R(code), { teams, state, catches: null, rescues: null });
+  await db.update(R(code), { teams, state, catches: null, rescues: null, perks: null, effects: null, jailLock: null, comboUsed: null });
   await log(db, code, `Round ${round.n}: Team ${TEAM_NAME[seekTeam]} seeks`);
   return round;
 }
@@ -195,7 +195,7 @@ export async function checkRoundEnd(db, code) {
   const room = await db.get(R(code));
   if (!room || !ACTIVE.includes(effectivePhase(room.round, db.now()))) return;
   if (freeHiders(room.state).length === 0) {
-    const anyCaught = Object.values(room.state || {}).some((v) => v.role === 'hider' && v.status === 'jail');
+    const anyCaught = Object.values(room.state || {}).some((v) => (v.role === 'hider' && v.status === 'jail') || v.recruited);
     if (anyCaught) await endRound(db, code, 'seekers', 'everyone caught');
     else await endRound(db, code, 'none', 'no hiders left');
   }
@@ -209,6 +209,7 @@ export async function tagHider(db, code, seekerPid, hiderPid) {
   const s = room.state?.[seekerPid], h = room.state?.[hiderPid];
   if (!s || s.status !== 'seeker') return { ok: false, reason: 'Only seekers can tag' };
   if (!h || h.status !== 'free') return { ok: false, reason: 'That player is not free' };
+  if (Object.values(room.effects || {}).some((x) => x.type === 'invis' && x.by === hiderPid && now < x.until)) return { ok: false, reason: "They're invisible! Tag doesn't count" };
   let reason = '';
   const res = await db.tx(`${R(code)}/catches/${hiderPid}`, (cur) => {
     if (cur && cur.status === 'pending') { reason = 'Someone already tagged them'; return undefined; }
@@ -238,6 +239,7 @@ export async function answerCatch(db, code, hiderPid, yes, how = 'hider') {
   if (!jailed) return true;
   await bump(db, code, seeker, { pts: POINTS.catch, catches: 1 });
   await bump(db, code, hiderPid, { jailed: 1 });
+  await catchCut(db, code, seeker);
   await log(db, code, `${await nameOf(db, code, seeker)} caught ${await nameOf(db, code, hiderPid)}${how === 'auto' ? ' (auto)' : ''}`);
   await checkRoundEnd(db, code);
   return true;
@@ -250,6 +252,7 @@ export async function rescue(db, code, rescuerPid, prisonerPid) {
   if (effectivePhase(room?.round, now) !== 'seek') return { ok: false, reason: 'Not during seeking' };
   if (room.state?.[rescuerPid]?.status !== 'free') return { ok: false, reason: 'Only free hiders can rescue' };
   if (room.state?.[prisonerPid]?.status !== 'jail') return { ok: false, reason: 'They are not in jail' };
+  if (room.jailLock && now < room.jailLock.until) return { ok: false, reason: 'Jail is guarded: recruiting in progress' };
   let reason = '';
   const res = await db.tx(`${R(code)}/rescues/${prisonerPid}`, (cur) => {
     if (cur && cur.status === 'pending') { reason = 'Someone is already freeing them'; return undefined; }
@@ -331,12 +334,21 @@ export async function tick(db, code) {
 }
 
 // ---------- scores ----------
-async function bump(db, code, pid, add) {
+export async function bump(db, code, pid, add) {
   if (!pid) return;
   await db.tx(`${R(code)}/scores/${pid}`, (cur) => {
     const v = { pts: 0, catches: 0, rescues: 0, jailed: 0, survivedMin: 0, survivedRounds: 0, dist: 0, ...(cur || {}) };
     for (const [k, n] of Object.entries(add)) v[k] = (v[k] || 0) + n;
     return v;
+  });
+}
+
+// catches cut 1 minute off the seeker's next spin, max once per minute
+export async function catchCut(db, code, seekerPid) {
+  const now = db.now();
+  await db.tx(`${R(code)}/perks/${seekerPid}`, (c) => {
+    if (!c || !c.nextSpinAt || now - (c.lastCut || 0) < 60000) return undefined;
+    return { ...c, nextSpinAt: Math.max(now, c.nextSpinAt - 60000), lastCut: now };
   });
 }
 
@@ -368,6 +380,10 @@ export function awards(room) {
     top('catches', 'BLOODHOUND', 'Most catches'),
     top('rescues', 'HERO', 'Most rescues'),
     top('jailed', 'JAILBIRD', 'Caught the most'),
+    top('recruits', 'RECRUITER', 'Most recruited'),
+    top('spins', 'GAMBLER', 'Most spins'),
+    top('unlucky', 'UNLUCKIEST', 'Most Exposed + Snowed In'),
+    top('ghosts', 'GHOST', 'Dodged Radar'),
   ].filter(Boolean);
 }
 
