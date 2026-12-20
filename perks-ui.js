@@ -1,8 +1,8 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=24';
-import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=24';
-import * as FX from './fx.js?v=24';
+import * as P from './perks.js?v=25';
+import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=25';
+import * as FX from './fx.js?v=25';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -226,8 +226,8 @@ function radarHtml(title, pts, color, until, canShrink, mini) {
   const me = S.loc ? { lat: S.loc.lat, lng: S.loc.lng } : null;
   const list = pts.list.map((d) => ({ lat: d.l.lat, lng: d.l.lng, name: d.name, dist: me ? distM(me, d.l) : null }));
   const hex = color.includes('coral') ? '#FF6B6B' : '#5EE6A8';
-  const W = mini ? 230 : 300, H = mini ? 230 : 320;
-  const map = FX.parkMapHtml({ zone: room.zone || JOINVILLE.zone, jail: room.jail || JOINVILLE.jail, pts: list, me, color: hex, W, H });
+  const big = FX.parkMapHtml({ zone: room.zone || JOINVILLE.zone, jail: room.jail || JOINVILLE.jail, pts: list, me, color: hex, W: 300, H: 320 });
+  const map = mini ? `<div style="width:240px;height:256px;align-self:center;overflow:hidden;flex:none"><div style="transform:scale(.8);transform-origin:0 0;width:300px">${big}</div></div>` : big;
   return `<div class="card" style="text-align:center"><p class="label cyan">${title}</p>${map}
     <p class="muted">${pts.list.length ? 'Blue dot = you. Yellow line = the zone. North is up.' : 'Nobody has a GPS signal right now.'}</p>
     <p class="count" style="font-size:24px" data-clock="until:${until}"></p>${canShrink ? '<p class="label">TAP ANYWHERE TO SHRINK</p>' : ''}</div>`;
