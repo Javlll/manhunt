@@ -1,10 +1,10 @@
-import { firebaseDB, memoryDB } from './db.js?v=16';
-import * as E from './engine.js?v=16';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=16';
-import * as P from './perks.js?v=16';
-import * as PU from './perks-ui.js?v=16';
-import * as FX from './fx.js?v=16';
-import { firebaseConfig } from './firebase-config.js?v=16';
+import { firebaseDB, memoryDB } from './db.js?v=17';
+import * as E from './engine.js?v=17';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=17';
+import * as P from './perks.js?v=17';
+import * as PU from './perks-ui.js?v=17';
+import * as FX from './fx.js?v=17';
+import { firebaseConfig } from './firebase-config.js?v=17';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -51,6 +51,11 @@ function toast(msg, html) { S.toast = msg || (html ? ' ' : ''); S.toastHtml = ht
 
 // ---------- start ----------
 async function init() {
+  if (params.has('story')) {
+    const m = await import('./story.js?v=17');
+    m.runStory({ esc, ROSTER: E.ROSTER, shrinkUrl, toast: (t) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); } });
+    return;
+  }
   try {
     S.db = DEMO ? memoryDB() : await firebaseDB(firebaseConfig);
     S.uid = S.db.uid || localStorage.getItem('mh-demo-uid') || ('demo-' + Math.random().toString(36).slice(2));
