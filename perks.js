@@ -1,13 +1,13 @@
 // Perk wheels, recruiting and the camping check. Same db API as engine.js.
-import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=28';
-import { distM } from './geo.js?v=28';
-export { catchCut } from './engine.js?v=28';
+import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=29';
+import { distM } from './geo.js?v=29';
+export { catchCut } from './engine.js?v=29';
 
 const R = (code) => `rooms/${code}`;
 const SPIN_COOLDOWN = 120000;
 // test mode (host toggle): short cooldowns so a 2-person park test can try everything fast
 export const isFast = (room) => !!room?.settings?.fast;
-export const spinCooldown = (room) => (isFast(room) ? 15000 : SPIN_COOLDOWN);
+export const spinCooldown = (room) => (room?.settings?.spinSec ? room.settings.spinSec * 1000 : isFast(room) ? 15000 : SPIN_COOLDOWN);
 export const recruitLock = (room) => (isFast(room) ? 20000 : RECRUIT_LOCK);
 export const pokeCooldown = (room) => (isFast(room) ? 10000 : POKE_COOLDOWN);
 export const campSec = (room) => (isFast(room) ? 10 : CAMP_SEC);

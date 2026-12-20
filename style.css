@@ -168,3 +168,7 @@ body.storymode{overflow:hidden}
 .parkmap img{user-select:none;pointer-events:none}
 .chip.on{background:var(--cyan);color:var(--bg)}
 .parkmap svg{background:none !important;border-radius:0 !important}
+.sl-row{padding:6px 0;border-bottom:1px solid #2A2350}.sl-row.hit{background:rgba(255,210,63,.12);border-radius:6px;padding:6px}
+.sl-name{font-family:var(--hd);font-size:15px}.sl-num{font-family:var(--px);font-size:11px;color:#C9C3EA}
+.sl-bar{position:relative;height:10px;background:#15112D;border:2px solid #000;border-radius:4px;margin-top:4px;overflow:visible}
+.sl-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:2px}.sl-bar b{position:absolute;top:-4px;width:3px;height:14px;background:#fff;border:1px solid #000;transform:translateX(-1px)}
