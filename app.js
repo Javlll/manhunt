@@ -1,10 +1,10 @@
-import { firebaseDB, memoryDB } from './db.js?v=15';
-import * as E from './engine.js?v=15';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=15';
-import * as P from './perks.js?v=15';
-import * as PU from './perks-ui.js?v=15';
-import * as FX from './fx.js?v=15';
-import { firebaseConfig } from './firebase-config.js?v=15';
+import { firebaseDB, memoryDB } from './db.js?v=16';
+import * as E from './engine.js?v=16';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=16';
+import * as P from './perks.js?v=16';
+import * as PU from './perks-ui.js?v=16';
+import * as FX from './fx.js?v=16';
+import { firebaseConfig } from './firebase-config.js?v=16';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -536,7 +536,7 @@ function moreMenu() {
        <button class="btn ghost sm" data-act="release">LET SOMEONE REJOIN (NEW PHONE)</button>
        <button class="btn ghost sm" data-act="give-host">MAKE SOMEONE ELSE HOST</button>
        <button class="btn ghost sm" data-act="reset">RESET SCORES</button>`
-    : `<button class="btn ghost sm" data-act="take-host">TAKE OVER AS HOST</button>`;
+    : (S.pid === 'jeran' ? `<button class="btn ghost sm" data-act="take-host">TAKE OVER AS HOST</button>` : '');
   openModal('more', `<div class="card"><p class="label cyan">MORE</p>${hostOpts}
     <button class="btn ghost sm" data-act="album">SELFIE ALBUM</button>
     <button class="btn ghost sm" data-act="reprofile">RETAKE PROFILE PIC</button>
@@ -687,7 +687,7 @@ document.addEventListener('click', async (ev) => {
       case 'give-host': chooser('WHO SHOULD HOST?', 'NEW HOST', Object.entries(S.room.players).filter(([p, v]) => p !== S.pid && v.approved).map(([p, v]) => [p, v.name]), 'give-pick'); break;
       case 'give-pick': await E.transferHost(db, code, pid); closeModal(); break;
       case 'take-host': openModal('take', `<div class="card" style="text-align:center"><p class="big" style="font-size:24px">TAKE OVER AS HOST?</p><p class="soft">Only if ${esc(nameOf(S.room.host))}'s phone died.</p><div class="grid2"><button class="btn" data-act="take-yes">YES</button><button class="btn ghost" data-act="close">NO</button></div></div>`); break;
-      case 'take-yes': await E.transferHost(db, code, S.pid); closeModal(); break;
+      case 'take-yes': if (S.pid !== 'jeran') { closeModal(); break; } await E.transferHost(db, code, S.pid); closeModal(); break;
       case 'reset': if (confirm('Reset all scores?')) { await E.resetScores(db, code); } closeModal(); break;
     }
   } catch (e) { toast(e.message || 'Something went wrong'); }
