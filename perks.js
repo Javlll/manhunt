@@ -1,6 +1,6 @@
 // Perk wheels, recruiting and the camping check. Same db API as engine.js.
-import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=7';
-export { catchCut } from './engine.js?v=7';
+import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=8';
+export { catchCut } from './engine.js?v=8';
 
 const R = (code) => `rooms/${code}`;
 const SPIN_COOLDOWN = 120000;
@@ -203,4 +203,28 @@ export async function campingRelease(db, code, seekerPid) {
   await addEffect(db, code, { type: 'campfreeze', by: seekerPid, t: now, until: now + DUR.campfreeze });
   await log(db, code, `A seeker camped the jail: ${n} prisoner${n === 1 ? '' : 's'} free! Seeker frozen 20 s`);
   return n;
+}
+
+// ---------- poking a seeker from jail ----------
+export const POKE_COOLDOWN = 30000;
+// seekers get anonymous numbers, shuffled per round so the order gives nothing away
+export function seekerNumbers(room) {
+  const n = room?.round?.n || 0;
+  const h = (s) => { let x = n * 7919; for (const ch of s) x = (x * 31 + ch.charCodeAt(0)) % 1000003; return x; };
+  return Object.entries(room?.state || {}).filter(([, v]) => v.status === 'seeker').map(([p]) => p).sort((a, b) => h(a) - h(b));
+}
+export function pokeReady(room, pid, now) {
+  const last = room?.pokes?.[pid] || 0;
+  return now - last >= POKE_COOLDOWN ? 0 : last + POKE_COOLDOWN;
+}
+export async function pokeSeeker(db, code, prisonerPid, seekerPid) {
+  const room = await db.get(R(code));
+  const now = db.now();
+  if (effectivePhase(room?.round, now) !== 'seek') return { ok: false, reason: 'Not during seeking' };
+  if (room.state?.[prisonerPid]?.status !== 'jail') return { ok: false, reason: 'Only prisoners can poke' };
+  if (room.state?.[seekerPid]?.status !== 'seeker') return { ok: false, reason: 'Not a seeker' };
+  const res = await db.tx(`${R(code)}/pokes/${prisonerPid}`, (last) => (last && now - last < POKE_COOLDOWN ? undefined : now));
+  if (!res.committed) return { ok: false, reason: 'Wait for your next poke' };
+  await db.push(`${R(code)}/effects`, { type: 'poke', by: prisonerPid, target: seekerPid, t: now, until: now + 20000 });
+  return { ok: true };
 }

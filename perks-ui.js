@@ -1,7 +1,7 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=7';
-import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=7';
+import * as P from './perks.js?v=8';
+import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=8';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -140,6 +140,10 @@ export function effectModal(st) {
   }
   const ordered = [...effs.filter(([, e]) => ['jingle', 'snowed', 'campfreeze'].includes(e.type)), ...effs.filter(([, e]) => !['jingle', 'snowed', 'campfreeze'].includes(e.type))];
   for (const [k, e] of ordered) {
+    if (e.type === 'poke' && e.target === me && !S.dismissed?.[k]) return { key: 'poke' + k, onShow: () => C.beep(3, 1200),
+      html: `<div class="card" style="text-align:center;border-color:var(--gold)"><p class="label gold">TAP TAP</p><p class="big" style="font-size:40px;color:var(--gold)">POKE!</p>
+        <p class="soft">Someone in jail tapped you on the shoulder. They want to negotiate. Head to jail?</p>
+        <button class="btn" data-act="poke-ok" data-key="${k}">ON MY WAY</button><button class="link" data-act="poke-ok" data-key="${k}">Ignore</button></div>` };
     if (e.type === 'jingle' && e.target === me) return { key: 'jingle' + k, flash: true, onShow: () => jingleSound(),
       html: `<div class="card flash" style="text-align:center"><p class="big" style="font-size:44px">HO HO HO!</p><p class="soft">A seeker rang Jingle Bells on you. Your phone is making noise!</p></div>` };
     if ((e.type === 'snowed' || e.type === 'campfreeze') && e.by === me) return { key: 'frozen' + k,
@@ -402,6 +406,7 @@ export async function perkAction(act, el) {
     }
     case 'ghost': { const ok = await P.ghostDodge(db, code, S.pid, el.dataset.key); C.toast(ok ? 'Ghost Mode! You stayed hidden' : 'Too late!'); return true; }
     case 'compass-hide': S.hideCompass = C.now(); return true;
+    case 'poke-ok': S.dismissed = { ...(S.dismissed || {}), [el.dataset.key]: 1 }; return true;
     case 'invis-caught': {
       const seekers = Object.entries(S.room.state).filter(([, v]) => v.status === 'seeker').map(([p]) => [p, C.nameOf(p)]);
       C.chooser('WHO CAUGHT YOU?', 'HONOR SYSTEM', seekers, 'invis-caught-pick');

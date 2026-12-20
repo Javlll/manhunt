@@ -149,7 +149,7 @@ export async function startRound(db, code, { reshuffle = false, keepApart = [], 
       ? { role, status: 'seeker' }
       : { role, status: 'free', freeSince: seekStart, freeMs: 0 };
   });
-  await db.update(R(code), { teams, state, catches: null, rescues: null, perks: null, effects: null, jailLock: null, comboUsed: null });
+  await db.update(R(code), { teams, state, catches: null, rescues: null, perks: null, effects: null, jailLock: null, comboUsed: null, pokes: null });
   await log(db, code, `Round ${round.n}: Team ${TEAM_NAME[seekTeam]} seeks`);
   return round;
 }
@@ -257,6 +257,22 @@ export async function rescue(db, code, rescuerPid, prisonerPid) {
   const res = await db.tx(`${R(code)}/rescues/${prisonerPid}`, (cur) => {
     if (cur && cur.status === 'pending') { reason = 'Someone is already freeing them'; return undefined; }
     return { rescuer: rescuerPid, t: now, status: 'pending' };
+  });
+  return res.committed ? { ok: true } : { ok: false, reason };
+}
+
+// prisoner says who freed them; the rescuer confirms on their phone (either side can start it)
+export async function rescueClaim(db, code, prisonerPid, rescuerPid) {
+  const room = await db.get(R(code));
+  const now = db.now();
+  if (effectivePhase(room?.round, now) !== 'seek') return { ok: false, reason: 'Not during seeking' };
+  if (room.state?.[prisonerPid]?.status !== 'jail') return { ok: false, reason: "You're not in jail" };
+  if (room.state?.[rescuerPid]?.status !== 'free') return { ok: false, reason: 'They are not a free hider' };
+  if (room.jailLock && now < room.jailLock.until) return { ok: false, reason: 'Jail is guarded: recruiting in progress' };
+  let reason = '';
+  const res = await db.tx(`${R(code)}/rescues/${prisonerPid}`, (cur) => {
+    if (cur && cur.status === 'pending') { reason = 'A rescue is already waiting'; return undefined; }
+    return { rescuer: rescuerPid, t: now, status: 'pending', claimedBy: 'prisoner' };
   });
   return res.committed ? { ok: true } : { ok: false, reason };
 }

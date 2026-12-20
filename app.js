@@ -1,9 +1,9 @@
-import { firebaseDB, memoryDB } from './db.js?v=7';
-import * as E from './engine.js?v=7';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=7';
-import * as P from './perks.js?v=7';
-import * as PU from './perks-ui.js?v=7';
-import { firebaseConfig } from './firebase-config.js?v=7';
+import { firebaseDB, memoryDB } from './db.js?v=8';
+import * as E from './engine.js?v=8';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=8';
+import * as P from './perks.js?v=8';
+import * as PU from './perks-ui.js?v=8';
+import { firebaseConfig } from './firebase-config.js?v=8';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -326,7 +326,13 @@ function gameView(ph) {
   const banners = gameBanners(ph, st, free);
   let main = '';
   if (st.status === 'jail') {
-    main = `<div class="card" style="text-align:center;border-color:var(--coral)"><p class="label coral">YOU GOT CAUGHT</p><p class="big">IN JAIL</p><p class="soft">Wait at jail. A teammate can tag you out.</p></div>`;
+    const pokeAt = P.pokeReady(room, S.pid, now());
+    const myRescue = room.rescues?.[S.pid];
+    main = `<div class="card" style="text-align:center;border-color:var(--coral)"><p class="label coral">YOU GOT CAUGHT</p><p class="big">IN JAIL</p><p class="soft">Wait at jail. A teammate can tag you out.</p></div>
+      ${myRescue?.status === 'pending' && myRescue.claimedBy === 'prisoner' ? `<div class="banner cyan">Waiting for ${esc(nameOf(myRescue.rescuer))} to confirm</div>` : ''}
+      <div class="grid2"><button class="btn mint sm" data-act="freed" ${ph !== 'seek' ? 'disabled' : ''}>I GOT FREED</button>
+        <button class="btn cyan sm" data-act="poke" ${ph !== 'seek' || pokeAt ? 'disabled' : ''}>${pokeAt ? `POKE IN <span data-clock="until:${pokeAt}"></span>` : 'POKE A SEEKER'}</button></div>
+      <p class="muted" style="text-align:center">Got tagged out? Tap I got freed. Want to join the seekers? Poke one.</p>`;
   } else if (st.status === 'out') {
     main = `<div class="card flat"><p class="soft">You're out this round. You'll be back in next round.</p></div>`;
   } else if (st.status === 'watch') {
@@ -385,7 +391,7 @@ function feed(n) {
 // ---------- modals ----------
 function renderModal(force) {
   if ((!S.room || !S.pid) && !S.userModal) { $modal.hidden = true; S.modalKey = ''; return; }
-  let key = '', html = '', em = null;
+  let key = '', html = '', em = null, claim = null;
   const c = S.room?.catches?.[S.pid];
   const rs = S.room?.rescues?.[S.pid];
   const st = myState();
@@ -396,7 +402,12 @@ function renderModal(force) {
       <p class="big">DID ${esc(nameOf(c.seeker).toUpperCase())}<br>TAG YOU?</p><p class="soft">Be honest. If you don't answer, it counts as a catch.</p>
       <p class="count" data-clock="catch:${S.pid}">30</p><p class="label">SECONDS</p>
       <div class="grid2"><button class="btn coral" data-act="catch-yes">YEAH</button><button class="btn ghost" data-act="catch-no">NOPE</button></div></div>`;
-  } else if (rs?.status === 'pending' && st?.status === 'jail') {
+  } else if ((claim = Object.entries(S.room?.rescues || {}).find(([, r]) => r.status === 'pending' && r.claimedBy === 'prisoner' && r.rescuer === S.pid)) && st?.status === 'free') {
+    key = 'claim' + claim[1].t;
+    html = `<div class="card" style="border-color:var(--mint);text-align:center"><p class="label mint">JAILBREAK CHECK</p>
+      <p class="big">DID YOU FREE<br>${esc(nameOf(claim[0]).toUpperCase())}?</p><p class="soft">They say you tagged them out of jail.</p>
+      <div class="grid2"><button class="btn mint" data-act="claim-yes" data-pid="${claim[0]}">YES, I DID</button><button class="btn ghost" data-act="claim-no" data-pid="${claim[0]}">NO</button></div></div>`;
+  } else if (rs?.status === 'pending' && rs.claimedBy !== 'prisoner' && st?.status === 'jail') {
     key = 'rescue' + rs.t;
     html = `<div class="card" style="border-color:var(--mint);text-align:center"><p class="label mint">JAILBREAK</p>
       <p class="big">DID ${esc(nameOf(rs.rescuer).toUpperCase())}<br>TAG YOU OUT?</p>
@@ -449,6 +460,15 @@ function stopStep(i) {
   openModal('stop' + i, `<div class="card" style="text-align:center;border-color:var(--coral)"><p class="label coral">EMERGENCY STOP ${i + 1}/4</p>
     <p class="big" style="font-size:24px">${STOP_STEPS[i]}</p>
     <div class="grid2"><button class="btn coral" data-act="stop-next" data-i="${i}">${i < 3 ? 'YES' : 'STOP IT'}</button><button class="btn ghost" data-act="close">NEVER MIND</button></div></div>`);
+}
+
+function pokeChooser() {
+  const nums = P.pokeReady(S.room, S.pid, now()) ? [] : P.seekerNumbers(S.room);
+  const wait = P.pokeReady(S.room, S.pid, now());
+  openModal('poke' + Date.now(), `<div class="card"><p class="label cyan">TAP A SEEKER ON THE SHOULDER</p><h2>POKE A SEEKER</h2>
+    <p class="soft">Pick a number. They get a poke saying someone in jail wants to negotiate. They won't know it was you, but you'll find out who they are.</p>
+    <div class="grid2">${P.seekerNumbers(S.room).map((p, i) => `<button class="chip" style="justify-content:center;font-family:var(--hd);font-size:18px" data-act="poke-pick" data-pid="${p}" data-n="${i + 1}" ${wait ? 'disabled' : ''}>SEEKER ${i + 1}</button>`).join('') || '<p class="muted">No seekers right now.</p>'}</div>
+    <p class="muted">One poke every 30 seconds.</p><button class="link" data-act="close">Cancel</button></div>`);
 }
 
 function moreMenu() {
@@ -576,6 +596,19 @@ document.addEventListener('click', async (ev) => {
       case 'out-yes': closeModal(); await E.imOut(db, code, S.pid); break;
       case 'stop': stopStep(0); break;
       case 'stop-next': { const i = +el.dataset.i; if (i < 3) stopStep(i + 1); else { closeModal(); await E.emergencyStop(db, code, S.pid); } break; }
+      case 'freed': {
+        const free = Object.entries(S.room.state || {}).filter(([, v]) => v.status === 'free').map(([p]) => [p, nameOf(p)]);
+        chooser('WHO FREED YOU?', 'THEY CONFIRM ON THEIR PHONE', free, 'freed-pick'); break;
+      }
+      case 'freed-pick': { closeModal(); const r = await E.rescueClaim(db, code, S.pid, pid); toast(r.ok ? `Waiting for ${nameOf(pid)} to confirm` : r.reason); break; }
+      case 'claim-yes': await E.answerRescue(db, code, pid, true); break;
+      case 'claim-no': await E.answerRescue(db, code, pid, false); break;
+      case 'poke': pokeChooser(); break;
+      case 'poke-pick': {
+        closeModal();
+        const r = await P.pokeSeeker(db, code, S.pid, pid);
+        toast(r.ok ? `You poked Seeker ${el.dataset.n}: it's ${nameOf(pid)}!` : r.reason); break;
+      }
       case 'more': moreMenu(); break;
       case 'album': closeModal(); await openAlbum(code); break;
       case 'close': closeModal(); break;
@@ -700,10 +733,16 @@ async function setupTour() {
     ['Seeking: hider', async () => { await enter(room({ meRole: 'hider', jailed: ['alisson'] })); }],
     ['"Did Jeran tag you?"', async () => { await enter(room({ meRole: 'hider', extra: { catches: { javi: { seeker: 'jeran', t: Date.now() - 4000, status: 'pending' } } } })); }],
     ['In jail', async () => { await enter(room({ meRole: 'hider', meStatus: 'jail', jailed: ['alisson'] })); }],
+    ['Poke a seeker (prisoner)', async () => { await enter(room({ meRole: 'hider', meStatus: 'jail', jailed: ['alisson'] })); pokeChooser(); }],
+    ['Got poked (seeker)', async () => { await enter(room({ meRole: 'seeker', jailed: ['alisson'], extra: { effects: { k1: { type: 'poke', by: 'alisson', target: 'javi', t: Date.now(), until: Date.now() + 20000 } } } })); S.dismissed = {}; }],
+    ['"Did you free Alisson?" (rescuer)', async () => { await enter(room({ meRole: 'hider', jailed: ['alisson'], extra: { rescues: { alisson: { rescuer: 'javi', t: Date.now(), status: 'pending', claimedBy: 'prisoner' } } } })); }],
     ['Rescue popup', async () => { await enter(room({ meRole: 'hider', meStatus: 'jail', extra: { rescues: { javi: { rescuer: 'michelle', t: Date.now(), status: 'pending' } } } })); }],
     ['Selfie camera + flash', async () => { await enter(room({ meRole: 'seeker' })); PU.openSelfie({ need: 1, title: 'SQUAD SELFIE', sub: 'Tour: tap SNAP to see the flash. Nothing is saved.', onOk: () => PU.showReel('seeker', 'radar') }); }],
     ['Spin reel', async () => { await enter(room({ meRole: 'seeker' })); PU.showReel('seeker', 'radar'); }],
     ['Radar (scan, then reveal)', async () => { const t = Date.now(); await enter(room({ meRole: 'seeker', extra: { effects: { k1: { type: 'radar', by: 'javi', t, revealAt: t + 5000, until: t + 20000 } } } })); }],
+    ['Your spot was revealed (hider)', async () => { const t = Date.now(); await enter(room({ meRole: 'hider', extra: { effects: { k1: { type: 'radar', by: 'jeran', t: t - 5000, revealAt: t - 100, until: t + 20000 } } } })); }],
+    ['Exposed! (what seekers see)', async () => { await enter(room({ meRole: 'seeker', extra: { effects: { k1: { type: 'exposed', by: 'michelle', t: Date.now(), until: Date.now() + 20000 } } } })); }],
+    ['Exposed! (the unlucky hider)', async () => { await enter(room({ meRole: 'hider', extra: { effects: { k1: { type: 'exposed', by: 'javi', t: Date.now(), until: Date.now() + 20000 } } } })); }],
     ['Compass', async () => { await enter(room({ meRole: 'seeker', extra: { effects: fx('compass') } })); }],
     ['Ghost Mode prompt', async () => { const t = Date.now(); await enter(room({ meRole: 'hider', extra: { perks: { javi: { held: 'ghost' } }, effects: { k1: { type: 'radar', by: 'jeran', t, revealAt: t + 5000, until: t + 7000 } } } })); }],
     ['Jingle Bells (on you)', async () => { await enter(room({ meRole: 'hider', extra: { effects: { k1: { type: 'jingle', by: 'jeran', target: 'javi', t: Date.now(), until: Date.now() + 8000 } } } })); }],
@@ -739,7 +778,7 @@ async function setupTour() {
   }
   async function go(n) {
     i = (n + STEPS.length) % STEPS.length;
-    S.userModal = null; S.campAsk = false; S.campSince = null; S.album = null; S.hideCompass = 0; S.effSig = ''; S.modalKey = '';
+    S.userModal = null; S.campAsk = false; S.campSince = null; S.album = null; S.dismissed = {}; S.hideCompass = 0; S.effSig = ''; S.modalKey = '';
     S.seen = { tut: 1, flash: S.seen.flash !== false, ...Object.fromEntries(Object.entries(S.seen).filter(([k]) => k.startsWith('safe'))) };
     S.seen['safe' + code + 2] = 1;
     const L = document.getElementById('layer'); L.hidden = true; L.innerHTML = ''; L.classList.remove('ringlight');
