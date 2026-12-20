@@ -1,10 +1,10 @@
-import { firebaseDB, memoryDB } from './db.js?v=13';
-import * as E from './engine.js?v=13';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=13';
-import * as P from './perks.js?v=13';
-import * as PU from './perks-ui.js?v=13';
-import * as FX from './fx.js?v=13';
-import { firebaseConfig } from './firebase-config.js?v=13';
+import { firebaseDB, memoryDB } from './db.js?v=14';
+import * as E from './engine.js?v=14';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=14';
+import * as P from './perks.js?v=14';
+import * as PU from './perks-ui.js?v=14';
+import * as FX from './fx.js?v=14';
+import { firebaseConfig } from './firebase-config.js?v=14';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -878,6 +878,8 @@ async function setupTour() {
     history.replaceState(null, '', `?tour=1&step=${i + 1}`);
     render(); bar();
   }
+const TOUR_CAP = {"Join screen": "Everyone opens one link or scans the QR on the TV. No app download, no accounts.", "Pick your name": "You tap your name from the list. No typing.", "Profile pic selfie": "First thing: a selfie. It becomes your player pic for the night (face check, or pick from Photos).", "Lobby (host view)": "Javi's screen: let people in, sit people out, keep Javi & Michelle apart, perks on/off, round times.", "Waiting to be let in": "Nobody gets in until the host taps Let In.", "Lobby (player view)": "Everyone sees their team, who's here, and the next round's settings.", "How to play": "A quick 4-screen tutorial pops up the first time.", "Safety check": "Before every round: stay off streets, no climbing, stay away from the water.", "Hide time": "2 minutes to hide. Seekers have to stay at the start, and hiders get warned if one leaves early.", "Seeking": "15-minute round, same timer on every phone. Seekers tag, hiders survive and free friends from jail.", "Caught!": "When anyone gets caught, every phone shows their face rising up with a cannon boom. Hunger Games style.", "Did Jeran tag you": "After a tag, the hider confirms. No answer in 30 seconds counts as caught.", "In jail": "Caught? Wait at jail. Tap I Got Freed if a teammate tags you out, or poke a seeker to negotiate.", "Poke a seeker": "Seekers show up as numbers, not names. Pick one to tap them on the shoulder.", "Poke sent": "You find out who you poked, but only the first letter. The rest is blurred.", "Poke: seeker might": "If the seeker taps On My Way, you get a maybe. If they ignore you, you get nothing.", "Got poked": "The seeker never knows who poked them.", "Did you free": "Either side can start a rescue. The other confirms, or it goes through after 30 seconds.", "Rescue popup": "A free hider tagged you out of jail. Confirm and you're back in the game.", "Selfie camera": "Perks cost a selfie. Seekers need a teammate in it. The screen turns white like a ring light.", "Spin reel": "Then the slot machine spins. You can only hold one perk, and spin again every 2 minutes.", "Radar": "Seeker perk: see every hider for 10 seconds. Tap the screen to shrink it.", "Your spot was revealed": "If Radar catches you, your whole screen goes red and a fat cat is disappointed in you. Tap to shrink.", "Exposed! (what seekers": "Backfire perk: a hider's spot pings to all the seekers.", "Exposed! (the unlucky": "Bad spin as a hider? Everyone knows where you are. Different cat every time.", "Compass": "Seeker perk: an arrow points at the closest hider for 20 seconds.", "Ghost Mode prompt": "Hider perk: when a seeker scans, you get 5 seconds to hide from the radar.", "Jingle Bells": "Seeker perk: a random hider's phone plays Jingle Bells and flashes. Good luck hiding.", "Snowed In: caught": "Move while frozen and the GPS catches you. CHEATER. You can't close this one.", "Snowed In": "Backfire: the seeker is frozen for 15 seconds and the hiders get told.", "Invisibility": "Hider perk: 20 seconds where tags don't count. It freezes at 1 second if a seeker is close.", "Hot & Cold": "Seeker perk: hot or cold as you get closer to a hider.", "Seeker Sight": "Hider perk: see where every seeker is.", "Hot Feet: bigger": "Hider perk: your zone gets 50% bigger for 2 minutes. Blue line = yours.", "Hot Feet: gas": "Then green gas slowly fills your extra space back in. Get back inside.", "Gas: live map": "Seeker perk: the whole zone slowly shrinks for everyone. Live map, red dot is you.", "Gas + Jammer": "Jammer: hiders can't use perks for a minute.", "Recruiting": "Seekers can recruit prisoners with a selfie. Jail locks for 1 minute.", "Camping popup": "Seeker hanging around jail for a minute? The game calls them out.", "Camping: what everyone": "Tap 'doing my own thing' and every phone gets this, and everyone in jail goes free.", "Camping: the camper": "And the camper is frozen, and knows everyone knows.", "Ghost Mode worked": "Pop-up messages look like this.", "Emergency stop": "Anyone can stop the game. It takes 4 silly confirmations, and everyone sees who did it.", "Round over": "Points for catches, rescues, recruits and surviving. Top 4 plus funny awards.", "Selfie album": "Every selfie from the night gets saved here to laugh at later."};
+const capFor = (t) => { for (const k of Object.keys(TOUR_CAP).sort((a, b) => b.length - a.length)) if (t.startsWith(k)) return TOUR_CAP[k]; return ''; };
   function bar() {
     let b = document.getElementById('tourbar');
     if (!b) {
@@ -889,7 +891,7 @@ async function setupTour() {
       });
     }
     b.innerHTML = `<button data-tour="back" aria-label="Previous screen">&#9664;</button>
-      <div><p class="label gold">SCREEN TOUR ${i + 1}/${STEPS.length}</p><b>${esc(STEPS[i][0])}</b></div>
+      <div><p class="label gold">SCREEN TOUR ${i + 1}/${STEPS.length}</p><b>${esc(STEPS[i][0])}</b>${capFor(STEPS[i][0]) ? `<span class="tourcap">${esc(capFor(STEPS[i][0]))}</span>` : ''}</div>
       <button data-tour="again" aria-label="Replay this screen">&#8635;</button><button data-tour="next" aria-label="Next screen">&#9654;</button>`;
   }
   setInterval(() => { S.locT = Date.now(); if (S.loc) S.loc.t = Date.now(); }, 2000);
