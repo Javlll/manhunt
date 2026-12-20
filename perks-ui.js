@@ -1,7 +1,7 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=3';
-import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=3';
+import * as P from './perks.js?v=4';
+import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=4';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -281,6 +281,25 @@ function loadDetector() {
 }
 export function preloadDetector() { loadDetector().catch(() => {}); }
 
+function shrink(src, max, q) {
+  try {
+    const k = Math.min(1, max / Math.max(src.width, src.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
+    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', q);
+  } catch (e) { return null; }
+}
+
+// accepted selfies go to the party album (photos/<room>), kept apart from the live room data
+export async function savePhoto(kind, photo, extra = {}) {
+  const S = C.S;
+  if (!photo || !S.code) return;
+  try {
+    await S.db.push(`photos/${S.code}`, { by: S.pid, name: C.nameOf(S.pid), kind, t: C.now(), round: S.room?.round?.n || 0, img: photo, ...extra });
+  } catch (e) {}
+}
+
 export function openSelfie({ need, title, sub, onOk }) {
   const L = $layer();
   L.hidden = false;
@@ -305,10 +324,10 @@ export function openSelfie({ need, title, sub, onOk }) {
       if (!detector && !detectorFailed) { msg.textContent = 'LOADING FACE CHECK... TAP SNAP AGAIN'; return; }
       let faces = need;
       if (detector) { try { faces = detector.detect(canvas).detections.length; } catch (e) { faces = need; } }
-      if (faces >= need) { close(); onOk(faces); }
-      else msg.textContent = `FOUND ${faces} FACE${faces === 1 ? '' : 'S'}, NEED ${need}. TRY AGAIN`;
-      // the photo is never saved or sent anywhere
-      canvas.width = 1;
+      if (faces >= need) {
+        const photo = shrink(canvas, 640, 0.6);
+        canvas.width = 1; close(); onOk(faces, photo);
+      } else { msg.textContent = `FOUND ${faces} FACE${faces === 1 ? '' : 'S'}, NEED ${need}. TRY AGAIN`; canvas.width = 1; }
     }
   };
 }
@@ -344,8 +363,12 @@ export async function perkAction(act, el) {
       openSelfie({
         need: seeker ? 2 : 1,
         title: seeker ? 'SQUAD SELFIE' : 'HIDER SELFIE',
-        sub: seeker ? 'You and a teammate, both faces in the shot. The photo stays on your phone and gets thrown away.' : 'Just your face. The photo stays on your phone and gets thrown away.',
-        onOk: async () => { const r = await P.spin(db, code, S.pid); if (r.ok) showReel(st.role, r.perk); else C.toast(r.reason === 'cooldown' ? 'Spin is cooling down' : r.reason); },
+        sub: seeker ? 'You and a teammate, both faces in the shot. Saved to the party album.' : 'Just your face. Saved to the party album.',
+        onOk: async (faces, photo) => {
+          const r = await P.spin(db, code, S.pid);
+          if (r.ok) { showReel(st.role, r.perk); savePhoto(seeker ? 'squad' : 'hider', photo, { perk: r.perk }); }
+          else C.toast(r.reason === 'cooldown' ? 'Spin is cooling down' : r.reason);
+        },
       });
       return true;
     }
@@ -375,8 +398,9 @@ export async function perkAction(act, el) {
     case 'recruit-cancel': await P.cancelRecruit(db, code, S.pid); return true;
     case 'recruit-selfie':
       openSelfie({
-        need: 2, title: 'RECRUIT SELFIE', sub: 'You with the prisoner(s) who want to join the seekers. Everyone in it must agree.',
-        onOk: () => {
+        need: 2, title: 'RECRUIT SELFIE', sub: 'You with the prisoner(s) who want to join the seekers. Everyone in it must agree. Saved to the party album.',
+        onOk: (faces, photo) => {
+          savePhoto('recruit', photo);
           const jailed = Object.entries(S.room.state).filter(([, v]) => v.status === 'jail').map(([p]) => p);
           S.recruitPick = new Set();
           C.openModal('recruit' + Date.now(), recruitHtml(jailed));

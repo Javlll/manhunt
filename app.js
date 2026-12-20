@@ -1,9 +1,9 @@
-import { firebaseDB, memoryDB } from './db.js?v=3';
-import * as E from './engine.js?v=3';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=3';
-import * as P from './perks.js?v=3';
-import * as PU from './perks-ui.js?v=3';
-import { firebaseConfig } from './firebase-config.js?v=3';
+import { firebaseDB, memoryDB } from './db.js?v=4';
+import * as E from './engine.js?v=4';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=4';
+import * as P from './perks.js?v=4';
+import * as PU from './perks-ui.js?v=4';
+import { firebaseConfig } from './firebase-config.js?v=4';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -46,6 +46,7 @@ async function init() {
     S.db = DEMO ? memoryDB() : await firebaseDB(firebaseConfig);
     S.uid = S.db.uid || localStorage.getItem('mh-demo-uid') || ('demo-' + Math.random().toString(36).slice(2));
     if (DEMO) { localStorage.setItem('mh-demo-uid', S.uid); await setupDemo(); }
+    if (params.get('album')) { render(); setInterval(loop, 500); return openAlbum(params.get('album').toUpperCase()); }
     const saved = JSON.parse(localStorage.getItem('mh') || 'null');
     if (!DEMO && saved && (!S.home.code || S.home.code === saved.code)) {
       const p = await S.db.get(`rooms/${saved.code}/players/${saved.pid}`);
@@ -405,7 +406,7 @@ const TUT = [
   ['YOUR TEAM', 'The colored box at the top says if you are a SEEKER (red) or a HIDER (green). Teams change between rounds.'],
   ['TAGGING', 'Seekers: after a gentle tag, tap I TAGGED SOMEONE and pick who. Their phone asks them to confirm. No answer in 30 seconds counts as caught.'],
   ['JAIL + EXITS', 'Caught? Walk to jail. A free teammate can tag you out. Bathroom or done? Tap I\'m out. Emergency? Tap Stop game.'],
-  ['PERKS', 'When perks are on, take a selfie to spin the wheel (seekers need a teammate in it). Hold 1 perk, spin again every 2 minutes. Seekers can recruit prisoners with a selfie at jail.'],
+  ['PERKS', 'When perks are on, take a selfie to spin the wheel (seekers need a teammate in it). Hold 1 perk, spin again every 2 minutes. Seekers can recruit prisoners with a selfie at jail. Selfies go to the party album.'],
 ];
 function tutorialHtml(i) {
   const [t, body] = TUT[i];
@@ -439,8 +440,46 @@ function moreMenu() {
        <button class="btn ghost sm" data-act="reset">RESET SCORES</button>`
     : `<button class="btn ghost sm" data-act="take-host">TAKE OVER AS HOST</button>`;
   openModal('more', `<div class="card"><p class="label cyan">MORE</p>${hostOpts}
+    <button class="btn ghost sm" data-act="album">SELFIE ALBUM</button>
     <button class="btn ghost sm" data-act="howto">HOW TO PLAY</button>
     <button class="link" data-act="close">Close</button></div>`);
+}
+
+// ---------- selfie album ----------
+async function openAlbum(code) {
+  S.album = { code, items: null, open: null };
+  renderAlbum();
+  const raw = (await S.db.get(`photos/${code}`)) || {};
+  S.album.items = Object.entries(raw).map(([k, v]) => ({ k, ...v })).sort((x, y) => x.t - y.t);
+  renderAlbum();
+}
+const KIND = { squad: 'SQUAD SELFIE', hider: 'HIDER SELFIE', recruit: 'RECRUIT' };
+function renderAlbum() {
+  const A = S.album, L = document.getElementById('layer');
+  if (!A) { L.hidden = true; L.innerHTML = ''; return; }
+  L.hidden = false;
+  if (A.open) {
+    const p = A.open;
+    L.innerHTML = `<div class="card" style="text-align:center"><p class="label cyan">${KIND[p.kind] || 'SELFIE'} · ROUND ${p.round}</p><h2>${esc(p.name)}</h2>
+      <img src="${p.img}" alt="Selfie by ${esc(p.name)}" style="width:100%;border-radius:10px;border:3px solid var(--line)">
+      <p class="muted">${new Date(p.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${p.perk ? ' · got ' + esc(P.PERK[p.perk]?.name || p.perk) : ''}</p>
+      <a class="btn sm" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="${p.img}" download="manhunt-${esc(p.name).replace(/\W+/g, '-')}-r${p.round}-${p.t}.jpg">DOWNLOAD</a>
+      <p class="muted">On iPhone: press and hold the photo, then Save to Photos.</p>
+      <button class="link" data-alb="back">Back to album</button></div>`;
+  } else {
+    const items = A.items;
+    L.innerHTML = `<div class="card"><div class="row between"><p class="label cyan">SELFIE ALBUM · ROOM ${esc(A.code)}</p><p class="label">${items ? items.length : '...'}</p></div>
+      ${!items ? '<p class="muted">Loading photos...</p>' : !items.length ? '<p class="muted">No selfies yet. They show up here after every spin and recruit.</p>' :
+      `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px">${items.map((p, i) => `<button data-alb="open" data-i="${i}" style="padding:0;border:2px solid var(--line);border-radius:6px;background:none;cursor:pointer;aspect-ratio:3/4;overflow:hidden"><img src="${p.img}" alt="${esc(p.name)}" style="width:100%;height:100%;object-fit:cover;display:block"></button>`).join('')}</div>`}
+      <button class="link" data-alb="close">Close</button></div>`;
+  }
+  L.onclick = (ev) => {
+    const b = ev.target.closest('[data-alb]'); if (!b) return;
+    if (b.dataset.alb === 'close') { S.album = null; if (params.has('album')) location.href = location.pathname; }
+    if (b.dataset.alb === 'open') S.album.open = S.album.items[+b.dataset.i];
+    if (b.dataset.alb === 'back') S.album.open = null;
+    renderAlbum();
+  };
 }
 
 function qrModal() {
@@ -518,6 +557,7 @@ document.addEventListener('click', async (ev) => {
       case 'stop': stopStep(0); break;
       case 'stop-next': { const i = +el.dataset.i; if (i < 3) stopStep(i + 1); else { closeModal(); await E.emergencyStop(db, code, S.pid); } break; }
       case 'more': moreMenu(); break;
+      case 'album': closeModal(); await openAlbum(code); break;
       case 'close': closeModal(); break;
       case 'set-jail': if (!S.loc) { toast('Turn on location first'); break; } await E.setJail(db, code, { lat: S.loc.lat, lng: S.loc.lng }); closeModal(); toast('Jail moved to your spot'); break;
       case 'add-name': { const n = prompt('Name to add'); if (n && n.trim()) { await E.addRosterName(db, code, n.trim()); toast(`${n.trim()} can join now`); } closeModal(); break; }
