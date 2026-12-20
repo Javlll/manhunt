@@ -72,8 +72,15 @@ export async function firebaseDB(config) {
     async push(p, v) { const k = dbM.push(r(p)); await dbM.set(k, v); return k.key; },
     async remove(p) { await dbM.remove(r(p)); },
     async tx(p, fn) {
-      const res = await dbM.runTransaction(r(p), (cur) => fn(cur));
-      return { committed: res.committed, value: res.snapshot.val() };
+      // Firebase may first call with null when it has no local copy. Aborting then would
+      // skip the real check, so we send null back and let the server retry with the real value.
+      let changed = false;
+      const res = await dbM.runTransaction(r(p), (cur) => {
+        const v = fn(cur);
+        if (v === undefined) { changed = false; return cur === null ? null : undefined; }
+        changed = true; return v;
+      }, { applyLocally: false });
+      return { committed: res.committed && changed, value: res.snapshot.val() };
     },
     on(p, cb) { return dbM.onValue(r(p), (s) => cb(s.val())); },
     now() { return Date.now() + offset; },

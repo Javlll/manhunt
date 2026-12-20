@@ -1,7 +1,7 @@
-import { firebaseDB, memoryDB } from './db.js';
-import * as E from './engine.js';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js';
-import { firebaseConfig } from './firebase-config.js';
+import { firebaseDB, memoryDB } from './db.js?v=2';
+import * as E from './engine.js?v=2';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=2';
+import { firebaseConfig } from './firebase-config.js?v=2';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
