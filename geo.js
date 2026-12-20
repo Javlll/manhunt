@@ -65,7 +65,7 @@ export function zoneStatus(p, poly, accuracy = 10) {
 
 export const JAIL_RADIUS_M = 20;
 export function nearJail(p, jail, accuracy = 10) {
-  return distM(p, jail) <= JAIL_RADIUS_M + Math.min(accuracy || 0, 15);
+  return distM(p, jail) <= ((jail && jail.r) || JAIL_RADIUS_M) + Math.min(accuracy || 0, 15);
 }
 
 export function centroid(poly) {

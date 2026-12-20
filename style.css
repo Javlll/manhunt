@@ -164,3 +164,4 @@ body.storymode{overflow:hidden}
 .ze .btn.on{background:#4CC9F0;color:#0E0B1F}
 .ze .leaflet-container{font:12px sans-serif}
 .ze{user-select:none;-webkit-user-select:none}
+.ze-size{display:flex;align-items:center;gap:10px;margin:6px 0}.ze-size input{flex:1;accent-color:#4CC9F0}

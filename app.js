@@ -1,11 +1,11 @@
-import { firebaseDB, memoryDB } from './db.js?v=19';
-import * as E from './engine.js?v=19';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=19';
-import * as P from './perks.js?v=19';
-import * as PU from './perks-ui.js?v=19';
-import * as FX from './fx.js?v=19';
-import { openZoneEditor, savedZone } from './zone-edit.js?v=19';
-import { firebaseConfig } from './firebase-config.js?v=19';
+import { firebaseDB, memoryDB } from './db.js?v=20';
+import * as E from './engine.js?v=20';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=20';
+import * as P from './perks.js?v=20';
+import * as PU from './perks-ui.js?v=20';
+import * as FX from './fx.js?v=20';
+import { openZoneEditor, savedZone } from './zone-edit.js?v=20';
+import { firebaseConfig } from './firebase-config.js?v=20';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -53,7 +53,7 @@ function toast(msg, html) { S.toast = msg || (html ? ' ' : ''); S.toastHtml = ht
 // ---------- start ----------
 async function init() {
   if (params.has('story')) {
-    const m = await import('./story.js?v=19');
+    const m = await import('./story.js?v=20');
     m.runStory({ esc, ROSTER: E.ROSTER, shrinkUrl, toast: (t) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); } });
     return;
   }
@@ -690,7 +690,7 @@ document.addEventListener('click', async (ev) => {
       case 'reprofile': closeModal(); askProfile(); break;
       case 'close': closeModal(); break;
       case 'edit-zone': closeModal(); if (!S.locOn) startLocation(); await openZoneEditor(S, toast); break;
-      case 'set-jail': if (!S.loc) { toast('Turn on location first'); break; } await E.setJail(db, code, { lat: S.loc.lat, lng: S.loc.lng }); closeModal(); toast('Jail moved to your spot'); break;
+      case 'set-jail': if (!S.loc) { toast('Turn on location first'); break; } await E.setJail(db, code, { lat: S.loc.lat, lng: S.loc.lng, ...(S.room?.jail?.r ? { r: S.room.jail.r } : {}) }); closeModal(); toast('Jail moved to your spot'); break;
       case 'add-name': { const n = prompt('Name to add'); if (n && n.trim()) { await E.addRosterName(db, code, n.trim()); toast(`${n.trim()} can join now`); } closeModal(); break; }
       case 'release': chooser('WHO GOT A NEW PHONE?', 'THEY CAN PICK THEIR NAME AGAIN', Object.entries(S.room.players).filter(([p]) => p !== S.pid).map(([p, v]) => [p, v.name]), 'release-pick'); break;
       case 'release-pick': await E.releaseName(db, code, pid); closeModal(); toast(`${nameOf(pid)} can rejoin`); break;

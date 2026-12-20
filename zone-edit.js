@@ -1,6 +1,6 @@
 // Host-only zone + jail editor on a satellite map. Saves to the room (every phone updates live)
 // and to this phone, so the next room Javi hosts starts with the same zone.
-import { JOINVILLE, zoneStatus, distM, JAIL_RADIUS_M } from './geo.js?v=19';
+import { JOINVILLE, zoneStatus, distM, JAIL_RADIUS_M } from './geo.js?v=20';
 
 const LS = 'mh-zone';
 export function savedZone() {
@@ -35,7 +35,7 @@ export async function openZoneEditor(S, toast) {
   const room = S.room || {};
   const E = {
     zone: (room.zone || JOINVILLE.zone).map((p) => ({ lat: p.lat, lng: p.lng })),
-    jail: { ...(room.jail || JOINVILLE.jail) },
+    jail: { r: JAIL_RADIUS_M, ...(room.jail || JOINVILLE.jail) },
     mode: 'move', dirty: false, history: [],
   };
   L0.hidden = false;
@@ -50,6 +50,7 @@ export async function openZoneEditor(S, toast) {
       <button class="btn ghost sm" data-ze="mode-del">TAP DOT TO DELETE</button>
       <button class="btn ghost sm" data-ze="undo">UNDO</button>
     </div>
+    <div class="ze-size"><label for="ze-r" class="label cyan">JAIL SIZE</label><input type="range" id="ze-r" min="8" max="50" step="1"><span id="ze-rv" class="label gold"></span></div>
     <button class="btn ghost sm" data-ze="corner-here">ADD CORNER WHERE I'M STANDING</button>
     <button class="btn ghost sm" data-ze="jail-here">MOVE JAIL TO WHERE I'M STANDING</button>
     <button class="btn" data-ze="save">SAVE ZONE</button>
@@ -62,12 +63,12 @@ export async function openZoneEditor(S, toast) {
   const ll = (p) => [p.lat, p.lng];
 
   function snapshot() { E.history.push(JSON.stringify({ zone: E.zone, jail: E.jail })); if (E.history.length > 30) E.history.shift(); }
-  function changed() { E.dirty = true; drawShape(); status(); }
+  let changed = () => { E.dirty = true; drawShape(); status(); };
 
   function drawShape() {
     if (!map) return;
     poly.setLatLngs(E.zone.map(ll));
-    jailC.setLatLng(ll(E.jail)); jailM.setLatLng(ll(E.jail));
+    jailC.setLatLng(ll(E.jail)); jailC.setRadius(E.jail.r); jailM.setLatLng(ll(E.jail));
     corners.forEach((m) => m.remove()); corners = [];
     E.zone.forEach((p, i) => {
       const m = Lf.marker(ll(p), {
@@ -93,7 +94,8 @@ export async function openZoneEditor(S, toast) {
     if (!S.loc) { el.textContent = 'TURN ON LOCATION TO SEE YOURSELF'; el.className = 'label gold'; return; }
     const z = zoneStatus(S.loc, E.zone, S.loc.acc);
     const dj = Math.round(distM(S.loc, E.jail));
-    el.textContent = `YOU: ${z === 'out' ? 'OUT OF ZONE' : 'IN ZONE'} · JAIL ${dj} M AWAY · GPS ±${Math.round(S.loc.acc || 0)} M`;
+    const inJ = dj <= (E.jail.r || JAIL_RADIUS_M);
+    el.textContent = `YOU: ${z === 'out' ? 'OUT OF ZONE' : 'IN ZONE'} · ${inJ ? 'IN JAIL' : `JAIL ${dj} M AWAY`} · GPS ±${Math.round(S.loc.acc || 0)} M`;
     el.className = 'label ' + (z === 'out' ? 'coral' : 'mint');
   }
 
@@ -102,16 +104,22 @@ export async function openZoneEditor(S, toast) {
     map = Lf.map(host, { zoomControl: true, attributionControl: true });
     Lf.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Imagery © Esri' }).addTo(map);
     poly = Lf.polygon(E.zone.map(ll), { color: '#FFD23F', weight: 4, fillColor: '#FFD23F', fillOpacity: 0.12 }).addTo(map);
-    jailC = Lf.circle(ll(E.jail), { radius: JAIL_RADIUS_M, color: '#4CC9F0', weight: 3, fillColor: '#4CC9F0', fillOpacity: 0.3, interactive: false }).addTo(map);
+    jailC = Lf.circle(ll(E.jail), { radius: E.jail.r, color: '#4CC9F0', weight: 3, fillColor: '#4CC9F0', fillOpacity: 0.3, interactive: false }).addTo(map);
     jailM = Lf.marker(ll(E.jail), { draggable: true, icon: Lf.divIcon({ className: '', html: '<div class="ze-jail">JAIL</div>', iconSize: [52, 26], iconAnchor: [26, 13] }) }).addTo(map);
     jailM.on('dragstart', snapshot);
-    jailM.on('drag', (ev) => { const q = ev.target.getLatLng(); E.jail = { lat: q.lat, lng: q.lng }; jailC.setLatLng(q); });
+    jailM.on('drag', (ev) => { const q = ev.target.getLatLng(); E.jail = { ...E.jail, lat: q.lat, lng: q.lng }; jailC.setLatLng(q); });
     jailM.on('dragend', changed);
     map.on('click', (ev) => { if (E.mode !== 'add') return; snapshot(); E.zone = insertPoint(E.zone, { lat: ev.latlng.lat, lng: ev.latlng.lng }); changed(); });
     map.fitBounds(poly.getBounds(), { padding: [20, 20] });
     drawShape();
   }
   status();
+  const rIn = document.getElementById('ze-r'), rV = document.getElementById('ze-rv');
+  const showR = () => { rIn.value = Math.round(E.jail.r); rV.textContent = `${Math.round(E.jail.r)} M (~${Math.round(E.jail.r * 3.28)} FT)`; };
+  showR();
+  rIn.addEventListener('pointerdown', snapshot);
+  rIn.addEventListener('input', () => { E.jail.r = +rIn.value; if (jailC) jailC.setRadius(E.jail.r); rV.textContent = `${E.jail.r} M (~${Math.round(E.jail.r * 3.28)} FT)`; E.dirty = true; status(); });
+  const _changed = changed; changed = () => { _changed(); showR(); };
 
   const meTimer = setInterval(() => {
     if (!document.getElementById('ze-map')) { clearInterval(meTimer); return; }
@@ -133,11 +141,11 @@ export async function openZoneEditor(S, toast) {
     if (a === 'mode-move' || a === 'mode-add' || a === 'mode-del') { E.mode = a.slice(5); drawShape(); status(); toast(E.mode === 'add' ? 'Tap the map where you want a new corner' : E.mode === 'del' ? 'Tap a gold dot to delete it' : 'Drag dots to move them'); }
     else if (a === 'undo') { const h = E.history.pop(); if (!h) { toast('Nothing to undo'); return; } const o = JSON.parse(h); E.zone = o.zone; E.jail = o.jail; changed(); }
     else if (a === 'corner-here') { if (!S.loc) { toast('Turn on location first'); return; } snapshot(); E.zone = insertPoint(E.zone, { lat: S.loc.lat, lng: S.loc.lng }); changed(); toast('Corner added where you are'); }
-    else if (a === 'jail-here') { if (!S.loc) { toast('Turn on location first'); return; } snapshot(); E.jail = { lat: S.loc.lat, lng: S.loc.lng }; changed(); toast('Jail moved to you'); }
-    else if (a === 'reset') { if (!confirmReset()) return; snapshot(); E.zone = JOINVILLE.zone.map((p) => ({ ...p })); E.jail = { ...JOINVILLE.jail }; changed(); if (map) map.fitBounds(poly.getBounds(), { padding: [20, 20] }); }
+    else if (a === 'jail-here') { if (!S.loc) { toast('Turn on location first'); return; } snapshot(); E.jail = { ...E.jail, lat: S.loc.lat, lng: S.loc.lng }; changed(); toast('Jail moved to you'); }
+    else if (a === 'reset') { if (!confirmReset()) return; snapshot(); E.zone = JOINVILLE.zone.map((p) => ({ ...p })); E.jail = { r: JAIL_RADIUS_M, ...JOINVILLE.jail }; changed(); if (map) map.fitBounds(poly.getBounds(), { padding: [20, 20] }); }
     else if (a === 'save') {
       const zone = E.zone.map((p) => ({ lat: +p.lat.toFixed(6), lng: +p.lng.toFixed(6) }));
-      const jail = { lat: +E.jail.lat.toFixed(6), lng: +E.jail.lng.toFixed(6) };
+      const jail = { lat: +E.jail.lat.toFixed(6), lng: +E.jail.lng.toFixed(6), r: Math.round(E.jail.r || JAIL_RADIUS_M) };
       localStorage.setItem(LS, JSON.stringify({ zone, jail, t: Date.now() }));
       if (S.code && S.db) { await S.db.set(`rooms/${S.code}/zone`, zone); await S.db.set(`rooms/${S.code}/jail`, jail); }
       E.dirty = false; status(); toast('Zone saved. Every phone in the room has it now.');
