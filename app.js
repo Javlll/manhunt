@@ -1,10 +1,10 @@
-import { firebaseDB, memoryDB } from './db.js?v=17';
-import * as E from './engine.js?v=17';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=17';
-import * as P from './perks.js?v=17';
-import * as PU from './perks-ui.js?v=17';
-import * as FX from './fx.js?v=17';
-import { firebaseConfig } from './firebase-config.js?v=17';
+import { firebaseDB, memoryDB } from './db.js?v=18';
+import * as E from './engine.js?v=18';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=18';
+import * as P from './perks.js?v=18';
+import * as PU from './perks-ui.js?v=18';
+import * as FX from './fx.js?v=18';
+import { firebaseConfig } from './firebase-config.js?v=18';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -52,7 +52,7 @@ function toast(msg, html) { S.toast = msg || (html ? ' ' : ''); S.toastHtml = ht
 // ---------- start ----------
 async function init() {
   if (params.has('story')) {
-    const m = await import('./story.js?v=17');
+    const m = await import('./story.js?v=18');
     m.runStory({ esc, ROSTER: E.ROSTER, shrinkUrl, toast: (t) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); } });
     return;
   }
@@ -329,7 +329,7 @@ function shrinkUrl(url, size, q) {
   });
 }
 function askProfile() {
-  PU.openSelfie({ need: 1, allowUpload: true, title: 'PROFILE PIC', sub: 'Your player pic for tonight. It shows next to your name, and when you get caught. Saved to the party album.',
+  PU.openSelfie({ need: 1, title: 'PROFILE PIC', sub: 'Live selfie only. Your player pic for tonight. It shows next to your name, and when you get caught. Saved to the party album.',
     onOk: async (f, photo) => {
       const small = await shrinkUrl(photo, 160, 0.75);
       if (small) await E.setAvatar(S.db, S.code, S.pid, small);
@@ -440,7 +440,9 @@ function gameBanners(ph, st, free) {
 
 function showFallen(pid, by) {
   const nm = nameOf(pid);
-  FX.fallen({ name: esc(nm.toUpperCase()), by: by ? esc(nameOf(by)) : '', avatar: S.room?.avatars?.[pid] || null, initials: esc(nm.split(' ').map((w) => w[0]).join('').slice(0, 2)) });
+  const tm = S.room?.teams?.[pid];
+  FX.fallen({ name: esc(nm.toUpperCase()), by: by ? esc(nameOf(by)) : '', avatar: S.room?.avatars?.[pid] || null, initials: esc(nm.split(' ').map((w) => w[0]).join('').slice(0, 2)),
+    team: tm ? 'TEAM ' + E.TEAM_NAME[tm].toUpperCase() : '', round: S.room?.round?.n || 0 });
 }
 
 function feed(n) {
@@ -808,7 +810,7 @@ async function setupTour() {
   const STEPS = [
     ['Join screen', async () => { S.code = null; S.pid = null; S.room = null; S.home = { step: 'code', code: '', roster: null, hosting: false, msg: '' }; }],
     ['Pick your name (others already in)', async () => { await enter(room({ phase: 'lobby', host: 'javi' })); S.code = null; S.home = { step: 'name', code, roster: S.room, hosting: false, msg: '' }; }],
-    ['Profile pic selfie', async () => { await enter(room({ phase: 'lobby', host: 'jeran' })); PU.openSelfie({ need: 1, allowUpload: true, title: 'PROFILE PIC', sub: 'Take a real one! It shows up as you for the rest of the tour. Nothing is saved.', onOk: async (f, photo) => { S.tourAvatar = await shrinkUrl(photo, 160, 0.75); toast('Looking good! Watch for your face later'); } }); }],
+    ['Profile pic selfie', async () => { await enter(room({ phase: 'lobby', host: 'jeran' })); PU.openSelfie({ need: 1, title: 'PROFILE PIC', sub: 'Take a real one! It shows up as you for the rest of the tour. Nothing is saved.', onOk: async (f, photo) => { S.tourAvatar = await shrinkUrl(photo, 160, 0.75); toast('Looking good! Watch for your face later'); } }); }],
     ['Lobby (host view)', async () => { const r = room({ phase: 'lobby', host: 'javi' }); r.players.stacey = { name: 'Stacey', uid: 'bot', approved: false, playing: true }; r.scores = null; await enter(r); }],
     ['Waiting to be let in (player)', async () => { const r = room({ phase: 'lobby', host: 'jeran' }); r.players.javi.approved = false; r.scores = null; await enter(r); }],
     ['Lobby (player view)', async () => { const r = room({ phase: 'lobby', host: 'jeran' }); r.scores = null; await enter(r); }],

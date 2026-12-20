@@ -1,5 +1,5 @@
 // Sounds, pixel cats, the "tribute caught" animation and the live gas map.
-import { centroid } from './geo.js?v=17';
+import { centroid } from './geo.js?v=18';
 
 // ---------- sound: real <audio> plays even when Web Audio is muted ----------
 const SR = 22050;
@@ -53,6 +53,12 @@ const SOUNDS = {
   },
   alarm: () => { const out = new Float32Array(SR * 1.6); for (let k = 0; k < 4; k++) { tone(out, k * 0.4, 0.18, 880, 0.55); tone(out, k * 0.4 + 0.2, 0.18, 660, 0.55); } return out; },
   reveal: () => { const out = new Float32Array(SR * 1.8); for (let k = 0; k < 3; k++) { tone(out, k * 0.55, 0.22, 1046, 0.6); tone(out, k * 0.55 + 0.25, 0.22, 784, 0.6); } return out; },
+  tribute: () => {
+    const out = new Float32Array(SR * 4.4);
+    const notes = [[392, 0, 0.9], [392, 0.95, 0.45], [440, 1.45, 0.45], [349, 1.95, 1.6], [262, 0, 3.6]];
+    for (const [fq, st, d] of notes) { tone(out, st + 0.2, d, fq, 0.32, 'sine'); tone(out, st + 0.2, d, fq * 2, 0.08, 'sine'); }
+    return out;
+  },
   ding: () => { const out = new Float32Array(SR * 0.9); tone(out, 0, 0.18, 988, 0.5); tone(out, 0.2, 0.18, 1319, 0.5); tone(out, 0.4, 0.4, 1568, 0.5); return out; },
 };
 function url(kind) { return urls[kind] || (urls[kind] = wavUrl(SOUNDS[kind]())); }
@@ -102,11 +108,18 @@ export function catSvg(i, size = 180) {
   return `<svg viewBox="0 0 20 16" width="${size}" height="${size * 0.8}" shape-rendering="crispEdges" role="img" aria-label="Pixel art fat cat named ${c.name}">${px.join('')}</svg>`;
 }
 
-// ---------- "tribute caught" animation ----------
+// ---------- "tribute caught": cannon, night sky, face projected into the sky ----------
 const queue = [];
 let showing = false;
-export function fallen({ name, by, avatar, initials }) {
-  queue.push({ name, by, avatar, initials });
+let starsCss = null;
+function stars() {
+  if (starsCss) return starsCss;
+  const pts = [];
+  for (let k = 0; k < 90; k++) pts.push(`${Math.round(Math.random() * 100)}vw ${Math.round(Math.random() * 70)}vh 0 ${Math.random() < 0.15 ? 1 : 0}px rgba(255,255,255,${(0.35 + Math.random() * 0.65).toFixed(2)})`);
+  return (starsCss = pts.join(','));
+}
+export function fallen({ name, by, avatar, initials, team, round }) {
+  queue.push({ name, by, avatar, initials, team, round });
   if (!showing) next();
 }
 function next() {
@@ -116,12 +129,18 @@ function next() {
   showing = true;
   if (!el) { el = document.createElement('div'); el.id = 'fallen'; document.body.appendChild(el); }
   const face = item.avatar ? `<img src="${item.avatar}" alt="">` : `<div class="fallen-init">${item.initials}</div>`;
-  el.innerHTML = `<div class="fallen-sky"><div class="fallen-card"><div class="fallen-face">${face}</div>
-    <p class="label gold">TRIBUTE CAUGHT</p><p class="fallen-name">${item.name}</p>${item.by ? `<p class="fallen-by">caught by ${item.by}</p>` : ''}</div></div>`;
+  el.innerHTML = `<div class="fallen-boom"></div>
+    <div class="fallen-sky"><div class="fallen-stars" style="box-shadow:${stars()}"></div>
+      <div class="fallen-proj"><div class="fallen-face">${face}<div class="fallen-scan"></div></div>
+        ${item.team ? `<p class="fallen-team">${item.team}</p>` : ''}<p class="fallen-name">${item.name}</p>
+        <p class="fallen-by">${item.by ? 'caught by ' + item.by : ''}${item.round ? ' · round ' + item.round : ''}</p></div>
+      <svg class="fallen-trees" viewBox="0 0 400 80" preserveAspectRatio="none" aria-hidden="true"><path d="M0 80 L0 52 L14 30 L22 46 L34 18 L46 44 L58 26 L70 50 L84 22 L96 48 L110 34 L122 54 L136 20 L150 46 L162 30 L176 52 L190 16 L204 44 L216 28 L230 50 L244 24 L258 46 L270 34 L284 54 L298 22 L312 48 L324 30 L338 50 L352 18 L366 44 L378 32 L392 50 L400 40 L400 80 Z" fill="#05040A"></path></svg>
+    </div>`;
   el.hidden = false;
   play('cannon');
-  if (navigator.vibrate) navigator.vibrate([400, 150, 200]);
-  setTimeout(next, 4800);
+  if (navigator.vibrate) navigator.vibrate([500, 200, 150]);
+  setTimeout(() => play('tribute'), 1500);
+  setTimeout(next, 7600);
 }
 
 // ---------- live gas map ----------

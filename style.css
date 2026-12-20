@@ -110,18 +110,6 @@ body.touring #modal,body.touring #layer{padding-bottom:90px}
 .gas-safe{transform:scale(var(--gs));animation:gasin 45s linear both}
 @keyframes gasin{from{transform:scale(1)}to{transform:scale(var(--gs))}}
 @media (prefers-reduced-motion:reduce){.gas-safe{animation:none}}
-/* tribute caught */
-#fallen{position:fixed;inset:0;z-index:55;pointer-events:none}
-.fallen-sky{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 30%,#2A2350 0%,#0E0B1F 70%);display:flex;align-items:center;justify-content:center;animation:skyin 4.8s ease forwards}
-.fallen-card{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;animation:rise 4.8s cubic-bezier(.3,.6,.3,1) forwards}
-.fallen-face{width:180px;height:180px;border:4px solid var(--gold);border-radius:12px;overflow:hidden;box-shadow:0 0 40px rgba(255,210,63,.5);background:#1B1638}
-.fallen-face img{width:100%;height:100%;object-fit:cover;filter:grayscale(.35) contrast(1.1)}
-.fallen-init{width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-family:var(--hd);font-size:70px;color:var(--gold)}
-.fallen-name{margin:0;font-family:var(--hd);font-size:34px;color:#fff}
-.fallen-by{margin:0;color:var(--muted);font-size:15px}
-@keyframes rise{0%{transform:translateY(55vh);opacity:0}18%{opacity:1}35%{transform:translateY(0)}78%{transform:translateY(-4vh);opacity:1}100%{transform:translateY(-70vh);opacity:0}}
-@keyframes skyin{0%{opacity:0}10%{opacity:1}85%{opacity:1}100%{opacity:0}}
-@media (prefers-reduced-motion:reduce){.fallen-card,.fallen-sky{animation:none}}
 .minimap .card{box-shadow:none;padding:10px}
 .minimap svg{max-width:200px !important}
 #modal[data-min]{cursor:pointer}
@@ -147,3 +135,22 @@ body.storymode{overflow:hidden}
 .story .tapzone.left{left:0}.story .tapzone.right{right:0}
 .story-text,.story>.label{position:relative;z-index:1;pointer-events:none}
 @media (prefers-reduced-motion:reduce){.story .bars i.on{animation:none}}
+/* tribute caught: cannon, sky, projected face */
+#fallen{position:fixed;inset:0;z-index:55;pointer-events:none;overflow:hidden;background:#000}
+.fallen-boom{position:absolute;inset:0;background:#000;animation:boom 1.2s ease-out both}
+@keyframes boom{0%{background:#fff}6%{background:#000}100%{background:#000}}
+.fallen-sky{position:absolute;inset:0;background:linear-gradient(#04030C 0%,#0B1030 55%,#1A1240 100%);animation:skyfade 7.6s ease both}
+@keyframes skyfade{0%,15%{opacity:0}28%{opacity:1}88%{opacity:1}100%{opacity:0}}
+.fallen-stars{position:absolute;left:0;top:0;width:2px;height:2px;border-radius:50%}
+.fallen-trees{position:absolute;left:0;right:0;bottom:0;width:100%;height:22vh}
+.fallen-proj{position:absolute;left:50%;top:16vh;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;width:90%;animation:proj 7.6s ease-out both}
+@keyframes proj{0%,22%{opacity:0;transform:translate(-50%,18vh) scale(.9)}42%{opacity:.95;transform:translate(-50%,2vh) scale(1)}85%{opacity:.95;transform:translate(-50%,0) scale(1.02)}100%{opacity:0;transform:translate(-50%,-6vh) scale(1.04)}}
+.fallen-face{position:relative;width:200px;height:200px;border-radius:8px;overflow:hidden;box-shadow:0 0 60px rgba(120,190,255,.55),0 0 0 2px rgba(140,200,255,.6);opacity:.9}
+.fallen-face img{width:100%;height:100%;object-fit:cover;filter:grayscale(.55) sepia(.2) hue-rotate(170deg) saturate(1.6) brightness(1.15) contrast(1.05)}
+.fallen-init{width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-family:var(--hd);font-size:80px;color:#BFE3FF;background:#13234A}
+.fallen-scan{position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(150,210,255,.16) 0 2px,transparent 2px 5px);mix-blend-mode:screen;animation:flicker 1.6s steps(2) infinite}
+@keyframes flicker{0%{opacity:.75}100%{opacity:1}}
+.fallen-team{margin:8px 0 0;font-family:var(--px);font-size:10px;letter-spacing:2px;color:#9FD0FF}
+.fallen-name{margin:0;font-family:var(--hd);font-size:36px;color:#E8F4FF;text-shadow:0 0 18px rgba(140,200,255,.8)}
+.fallen-by{margin:0;color:#9FB7D9;font-size:15px}
+@media (prefers-reduced-motion:reduce){.fallen-sky,.fallen-proj,.fallen-boom,.fallen-scan{animation:none}.fallen-proj{transform:translateX(-50%)}}

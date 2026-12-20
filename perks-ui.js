@@ -1,8 +1,8 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=17';
-import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=17';
-import * as FX from './fx.js?v=17';
+import * as P from './perks.js?v=18';
+import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=18';
+import * as FX from './fx.js?v=18';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -373,7 +373,6 @@ export function openSelfie({ need, title, sub, onOk, allowUpload }) {
     <video playsinline muted autoplay style="width:100%;border-radius:10px;border:3px solid var(--line);transform:scaleX(-1);background:#000;aspect-ratio:3/4;object-fit:cover"></video>
     <canvas hidden></canvas><p class="label gold" data-selfie-msg>STARTING CAMERA...</p>
     <button class="btn" data-sel="snap" disabled>SNAP</button>
-    ${allowUpload ? '<label class="btn ghost sm" style="display:flex;align-items:center;justify-content:center;cursor:pointer">CHOOSE FROM PHOTOS<input type="file" accept="image/*" data-sel-file hidden></label>' : ''}
     <div class="row"><button class="link" style="flex:1" data-sel="flash"></button><button class="link" style="flex:1" data-sel="cancel">Cancel</button></div></div>
     <div data-whiteout hidden style="position:fixed;inset:0;background:#fff;z-index:40"></div>`;
   const video = L.querySelector('video'), canvas = L.querySelector('canvas'), msg = L.querySelector('[data-selfie-msg]'), snap = L.querySelector('[data-sel="snap"]');
