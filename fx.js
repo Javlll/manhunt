@@ -1,5 +1,5 @@
 // Sounds, pixel cats, the "tribute caught" animation and the live gas map.
-import { centroid } from './geo.js?v=26';
+import { centroid } from './geo.js?v=27';
 
 // ---------- sound: real <audio> plays even when Web Audio is muted ----------
 const SR = 22050;
@@ -152,16 +152,19 @@ const escS = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '
 function satBase(fitPts, W, H, pad = 26) {
   const lat0 = Math.min(...fitPts.map((p) => p.lat)), lat1 = Math.max(...fitPts.map((p) => p.lat));
   const lng0 = Math.min(...fitPts.map((p) => p.lng)), lng1 = Math.max(...fitPts.map((p) => p.lng));
-  let z = 18;
-  while (z > 12 && (wx(lng1, z) - wx(lng0, z) > W - 2 * pad || wy(lat0, z) - wy(lat1, z) > H - 2 * pad)) z--;
-  const cx = (wx(lng0, z) + wx(lng1, z)) / 2, cy = (wy(lat0, z) + wy(lat1, z)) / 2;
+  // smooth zoom: fit exactly, then draw the nearest real tile level stretched to that zoom
+  const w0 = wx(lng1, 0) - wx(lng0, 0) || 1e-9, h0 = wy(lat0, 0) - wy(lat1, 0) || 1e-9;
+  const zf = Math.min(19.3, Math.log2(Math.min((W - 2 * pad) / w0, (H - 2 * pad) / h0)));
+  const z = Math.max(1, Math.min(19, Math.floor(zf)));
+  const cx = (wx(lng0, zf) + wx(lng1, zf)) / 2, cy = (wy(lat0, zf) + wy(lat1, zf)) / 2;
   const left = cx - W / 2, top = cy - H / 2;
-  const X = (p) => wx(p.lng, z) - left, Y = (p) => wy(p.lat, z) - top;
+  const X = (p) => wx(p.lng, zf) - left, Y = (p) => wy(p.lat, zf) - top;
+  const ts = 256 * 2 ** (zf - z);
   let tiles = '';
-  for (let tx = Math.floor(left / 256); tx <= Math.floor((left + W) / 256); tx++)
-    for (let ty = Math.floor(top / 256); ty <= Math.floor((top + H) / 256); ty++)
-      tiles += `<img src="${TILE}/${z}/${ty}/${tx}" alt="" draggable="false" style="position:absolute;left:${(tx * 256 - left).toFixed(1)}px;top:${(ty * 256 - top).toFixed(1)}px;width:256px;height:256px;max-width:none">`;
-  const mpp = (lat) => (156543.03 * Math.cos((lat * Math.PI) / 180)) / 2 ** z;
+  for (let tx = Math.floor(left / ts); tx <= Math.floor((left + W) / ts); tx++)
+    for (let ty = Math.floor(top / ts); ty <= Math.floor((top + H) / ts); ty++)
+      tiles += `<img src="${TILE}/${z}/${ty}/${tx}" alt="" draggable="false" style="position:absolute;left:${(tx * ts - left).toFixed(1)}px;top:${(ty * ts - top).toFixed(1)}px;width:${(ts + 0.5).toFixed(1)}px;height:${(ts + 0.5).toFixed(1)}px;max-width:none">`;
+  const mpp = (lat) => (156543.03 * Math.cos((lat * Math.PI) / 180)) / 2 ** zf;
   return { tiles, X, Y, mpp, z };
 }
 const ptsStr = (poly, X, Y) => poly.map((p) => `${X(p).toFixed(1)},${Y(p).toFixed(1)}`).join(' ');

@@ -167,3 +167,4 @@ body.storymode{overflow:hidden}
 .ze-size{display:flex;align-items:center;gap:10px;margin:6px 0}.ze-size input{flex:1;accent-color:#4CC9F0}
 .parkmap img{user-select:none;pointer-events:none}
 .chip.on{background:var(--cyan);color:var(--bg)}
+.parkmap svg{background:none !important;border-radius:0 !important}
