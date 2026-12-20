@@ -1,9 +1,9 @@
-import { firebaseDB, memoryDB } from './db.js?v=6';
-import * as E from './engine.js?v=6';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=6';
-import * as P from './perks.js?v=6';
-import * as PU from './perks-ui.js?v=6';
-import { firebaseConfig } from './firebase-config.js?v=6';
+import { firebaseDB, memoryDB } from './db.js?v=7';
+import * as E from './engine.js?v=7';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=7';
+import * as P from './perks.js?v=7';
+import * as PU from './perks-ui.js?v=7';
+import { firebaseConfig } from './firebase-config.js?v=7';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -256,7 +256,7 @@ function lobbyView(ph) {
     const why = r.stoppedBy ? `${esc(r.stoppedBy)} stopped the game` : esc(r.endReason || '');
     result = `<div class="card" style="text-align:center"><p class="label cyan">ROUND ${r.n} OVER</p><p class="big" style="color:var(--gold)">${label}</p><p class="muted">${why}</p></div>`;
   }
-  const hostBits = isHost() ? hostPanel(approved, pending) : `<div class="card flat"><p class="soft">${esc(nameOf(room.host))} starts the next round. Stay close to the start spot.</p></div>`;
+  const hostBits = isHost() ? hostPanel(approved, pending) : playerPanel(approved);
   return `<div class="screen">
     <div class="row between"><p class="label">ROOM ${esc(S.code)}</p><p class="label">YOU: ${esc(me().name.toUpperCase())}${isHost() ? ' · HOST' : ''}</p></div>
     ${result}${locationCard()}${hostBits}
@@ -281,6 +281,24 @@ function hostPanel(approved, pending) {
       <label class="label" for="hidemin">HIDE TIME<select id="hidemin" class="field" style="height:44px;font-size:15px">${[1, 2, 3].map((m) => `<option ${s.hideSec === m * 60 ? 'selected' : ''} value="${m}">${m} min</option>`).join('')}</select></label></div>
       <button class="btn" data-act="start" ${ready < 2 ? 'disabled' : ''}>START ROUND ${(room.round?.n || 0) + 1}</button>
       <button class="btn ghost sm" data-act="qr">SHOW QR FOR THE TV</button></div>`;
+}
+
+function playerPanel(approved) {
+  const room = S.room, s = room.settings || E.DEFAULTS;
+  const myTeam = room.teams?.[S.pid];
+  const playing = approved.filter(([, p]) => p.playing);
+  const sitting = approved.filter(([, p]) => !p.playing);
+  return `<div class="card">
+      ${myTeam ? `<div class="role ${myTeam === 'red' ? 'seeker' : 'hider'}" style="padding:10px 14px"><div><p class="label" style="color:var(--bg)">YOUR TEAM</p><h1 style="font-size:24px">${E.TEAM_NAME[myTeam].toUpperCase()}</h1></div></div>` : ''}
+      <div class="row between"><h2>WHO'S HERE</h2><p class="label mint">${playing.length} PLAYING</p></div>
+      <div class="grid2">${playing.map(([pid, p]) => `<div class="chip" style="cursor:default${pid === S.pid ? ';border-color:var(--gold)' : ''}">${esc(p.name)}${pid === room.host ? '<span class="tag">HOST</span>' : `<span class="dot ${teamDot(pid)}"></span>`}</div>`).join('')}</div>
+      ${sitting.length ? `<p class="muted">Sitting out: ${esc(sitting.map(([, p]) => p.name).join(', '))}</p>` : ''}
+      ${room.teams ? `<p class="muted"><span class="dot red" style="display:inline-block"></span> Candy Cane &nbsp; <span class="dot" style="display:inline-block"></span> Mistletoe</p>` : ''}
+    </div>
+    <div class="card flat"><p class="label cyan">NEXT ROUND</p>
+      <div class="grid2"><div class="stat"><span class="label">HIDE</span><b style="font-size:22px">${Math.round(s.hideSec / 60)} MIN</b></div>
+      <div class="stat"><span class="label">SEEK</span><b style="font-size:22px">${Math.round(s.seekSec / 60)} MIN</b></div></div>
+      <p class="soft">Perks: <b style="color:${s.perks ? 'var(--mint)' : 'var(--muted)'}">${s.perks ? 'ON' : 'OFF'}</b>. ${esc(nameOf(room.host))} starts the round. Stay close to the start spot.</p></div>`;
 }
 
 function teamDot(pid) {
@@ -672,6 +690,8 @@ async function setupTour() {
     ['Join screen', async () => { S.code = null; S.pid = null; S.room = null; S.home = { step: 'code', code: '', roster: null, hosting: false, msg: '' }; }],
     ['Pick your name (others already in)', async () => { await enter(room({ phase: 'lobby', host: 'javi' })); S.code = null; S.home = { step: 'name', code, roster: S.room, hosting: false, msg: '' }; }],
     ['Lobby (host view)', async () => { const r = room({ phase: 'lobby', host: 'javi' }); r.players.stacey = { name: 'Stacey', uid: 'bot', approved: false, playing: true }; r.scores = null; await enter(r); }],
+    ['Waiting to be let in (player)', async () => { const r = room({ phase: 'lobby', host: 'jeran' }); r.players.javi.approved = false; r.scores = null; await enter(r); }],
+    ['Lobby (player view)', async () => { const r = room({ phase: 'lobby', host: 'jeran' }); r.scores = null; await enter(r); }],
     ['How to play', async () => { await enter(room({ phase: 'lobby', host: 'javi' })); S.seen.tut = 0; S.tut = 0; }],
     ['Safety check', async () => { await enter(room({ phase: 'hide', meRole: 'hider' })); delete S.seen['safe' + code + 2]; }],
     ['Hide time: seeker', async () => { await enter(room({ phase: 'hide', meRole: 'seeker' })); }],
@@ -695,7 +715,8 @@ async function setupTour() {
     ['Recruiting', async () => { await enter(room({ meRole: 'seeker', jailed: ['alisson', 'tami'], extra: { jailLock: { by: 'javi', t: Date.now(), until: Date.now() + 60000 } } })); S.loc = { ...off(-5, 5), acc: 8, t: Date.now() }; }],
     ['Camping popup', async () => { await enter(room({ meRole: 'seeker', jailed: ['alisson'] })); S.campAsk = true; }],
     ['Emergency stop', async () => { await enter(room({ meRole: 'seeker' })); stopStep(0); }],
-    ['Round over + high scores', async () => { await enter(room({ phase: 'over', host: 'javi' })); }],
+    ['Round over (host view)', async () => { await enter(room({ phase: 'over', host: 'javi' })); }],
+    ['Round over (player view)', async () => { await enter(room({ phase: 'over', host: 'jeran' })); }],
     ['Selfie album', async () => { await enter(room({ phase: 'over', host: 'javi' })); if (!photos) photos = fakePhotos(); await db.set(`photos/${code}`, photos); await openAlbum(code); }],
   ];
   let i = Math.max(0, Math.min(STEPS.length - 1, (+params.get('step') || 1) - 1));
