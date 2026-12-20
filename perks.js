@@ -1,9 +1,15 @@
 // Perk wheels, recruiting and the camping check. Same db API as engine.js.
-import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=21';
-export { catchCut } from './engine.js?v=21';
+import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=22';
+export { catchCut } from './engine.js?v=22';
 
 const R = (code) => `rooms/${code}`;
 const SPIN_COOLDOWN = 120000;
+// test mode (host toggle): short cooldowns so a 2-person park test can try everything fast
+export const isFast = (room) => !!room?.settings?.fast;
+export const spinCooldown = (room) => (isFast(room) ? 15000 : SPIN_COOLDOWN);
+export const recruitLock = (room) => (isFast(room) ? 20000 : RECRUIT_LOCK);
+export const pokeCooldown = (room) => (isFast(room) ? 10000 : POKE_COOLDOWN);
+export const campSec = (room) => (isFast(room) ? 10 : CAMP_SEC);
 
 export const SEEKER_WHEEL = [
   ['radar', 5], ['compass', 10], ['hotcold', 15], ['jingle', 15], ['jammer', 10], ['gas', 10], ['nothing', 25], ['snowed', 10],
@@ -76,7 +82,7 @@ export async function spin(db, code, pid, rng = Math.random) {
   const res = await db.tx(`${R(code)}/perks/${pid}`, (cur) => {
     const c = cur || {};
     if (c.nextSpinAt && now < c.nextSpinAt) return undefined;
-    return { ...c, held: INSTANT.has(perk) ? null : perk, nextSpinAt: now + SPIN_COOLDOWN, spins: (c.spins || 0) + 1, last: perk };
+    return { ...c, held: INSTANT.has(perk) ? null : perk, nextSpinAt: now + spinCooldown(room), spins: (c.spins || 0) + 1, last: perk };
   });
   if (!res.committed) return { ok: false, reason: 'cooldown' };
   await bump(db, code, pid, { spins: 1 });
@@ -157,7 +163,7 @@ export async function startRecruit(db, code, seekerPid) {
   if (room.state?.[seekerPid]?.status !== 'seeker') return { ok: false, reason: 'Only seekers can recruit' };
   if (!Object.values(room.state).some((v) => v.status === 'jail')) return { ok: false, reason: 'Nobody in jail' };
   let reason = 'Someone is already recruiting';
-  const res = await db.tx(`${R(code)}/jailLock`, (cur) => (cur && now < cur.until ? undefined : { by: seekerPid, t: now, until: now + RECRUIT_LOCK }));
+  const res = await db.tx(`${R(code)}/jailLock`, (cur) => (cur && now < cur.until ? undefined : { by: seekerPid, t: now, until: now + recruitLock(room) }));
   if (!res.committed) return { ok: false, reason };
   await log(db, code, 'Jail is guarded: recruiting in progress');
   return { ok: true };
@@ -216,7 +222,8 @@ export function seekerNumbers(room) {
 }
 export function pokeReady(room, pid, now) {
   const last = room?.pokes?.[pid] || 0;
-  return now - last >= POKE_COOLDOWN ? 0 : last + POKE_COOLDOWN;
+  const cd = pokeCooldown(room);
+  return now - last >= cd ? 0 : last + cd;
 }
 export async function pokeSeeker(db, code, prisonerPid, seekerPid) {
   const room = await db.get(R(code));
@@ -224,7 +231,7 @@ export async function pokeSeeker(db, code, prisonerPid, seekerPid) {
   if (effectivePhase(room?.round, now) !== 'seek') return { ok: false, reason: 'Not during seeking' };
   if (room.state?.[prisonerPid]?.status !== 'jail') return { ok: false, reason: 'Only prisoners can poke' };
   if (room.state?.[seekerPid]?.status !== 'seeker') return { ok: false, reason: 'Not a seeker' };
-  const res = await db.tx(`${R(code)}/pokes/${prisonerPid}`, (last) => (last && now - last < POKE_COOLDOWN ? undefined : now));
+  const res = await db.tx(`${R(code)}/pokes/${prisonerPid}`, (last) => (last && now - last < pokeCooldown(room) ? undefined : now));
   if (!res.committed) return { ok: false, reason: 'Wait for your next poke' };
   await db.push(`${R(code)}/effects`, { type: 'poke', by: prisonerPid, target: seekerPid, t: now, until: now + 20000 });
   return { ok: true };

@@ -1,8 +1,8 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=21';
-import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=21';
-import * as FX from './fx.js?v=21';
+import * as P from './perks.js?v=22';
+import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=22';
+import * as FX from './fx.js?v=22';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -325,7 +325,7 @@ export function perkLoop(st) {
   const jail = room.jail || JOINVILLE.jail;
   if (st.status === 'seeker' && S.loc && Date.now() - S.locT < 15000 && nearJail(S.loc, jail, S.loc.acc) && !(lock && lock.by === S.pid) && !P.isFrozen(room, S.pid, now)) {
     if (!S.campSince) S.campSince = Date.now();
-    if (Date.now() - S.campSince > P.CAMP_SEC * 1000 && !S.campAsk) { S.campAsk = true; C.beep(2, 700); }
+    if (Date.now() - S.campSince > P.campSec(room) * 1000 && !S.campAsk) { S.campAsk = true; C.beep(2, 700); }
   } else if (!S.campAsk) S.campSince = null;
 }
 

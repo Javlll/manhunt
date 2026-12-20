@@ -82,6 +82,9 @@ export async function transferHost(db, code, pid) {
 
 export async function setAvatar(db, code, pid, img) { await db.set(`${R(code)}/avatars/${pid}`, img); }
 export async function setJail(db, code, point) { await db.set(`${R(code)}/jail`, point); }
+export const BOT = { pid: 'testbot', name: 'Test Bot' };
+export async function addBot(db, code) { await db.set(`${R(code)}/players/${BOT.pid}`, { name: BOT.name, uid: 'bot', bot: true, approved: true, playing: true, joinedAt: db.now() }); }
+export async function removeBot(db, code) { await db.remove(`${R(code)}/players/${BOT.pid}`); }
 export async function setSetting(db, code, key, val) { await db.set(`${R(code)}/settings/${key}`, val); }
 
 // ---------- teams ----------
@@ -336,11 +339,11 @@ export async function tick(db, code) {
     await log(db, code, 'SEEKERS GO!');
   }
   for (const [hider, c] of Object.entries(room.catches || {})) {
-    if (c.status === 'pending' && now - c.t >= s.catchAutoSec * 1000) await answerCatch(db, code, hider, true, 'auto');
+    if (c.status === 'pending' && now - c.t >= (s.fast ? 10 : s.catchAutoSec) * 1000) await answerCatch(db, code, hider, true, 'auto');
   }
   // no answer on a rescue in 30 s = it counts (same as catches)
   for (const [p, r] of Object.entries(room.rescues || {})) {
-    if (r.status === 'pending' && now - r.t >= s.rescueExpireSec * 1000) await answerRescue(db, code, p, true);
+    if (r.status === 'pending' && now - r.t >= (s.fast ? 10 : s.rescueExpireSec) * 1000) await answerRescue(db, code, p, true);
   }
   const fresh = await db.get(`${R(code)}/round`);
   if (effectivePhase(fresh, now) === 'seek' && now >= fresh.endsAt) {

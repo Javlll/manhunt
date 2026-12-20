@@ -1,11 +1,11 @@
-import { firebaseDB, memoryDB } from './db.js?v=21';
-import * as E from './engine.js?v=21';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=21';
-import * as P from './perks.js?v=21';
-import * as PU from './perks-ui.js?v=21';
-import * as FX from './fx.js?v=21';
-import { openZoneEditor, savedZone } from './zone-edit.js?v=21';
-import { firebaseConfig } from './firebase-config.js?v=21';
+import { firebaseDB, memoryDB } from './db.js?v=22';
+import * as E from './engine.js?v=22';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=22';
+import * as P from './perks.js?v=22';
+import * as PU from './perks-ui.js?v=22';
+import * as FX from './fx.js?v=22';
+import { openZoneEditor, savedZone } from './zone-edit.js?v=22';
+import { firebaseConfig } from './firebase-config.js?v=22';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -53,7 +53,7 @@ function toast(msg, html) { S.toast = msg || (html ? ' ' : ''); S.toastHtml = ht
 // ---------- start ----------
 async function init() {
   if (params.has('story')) {
-    const m = await import('./story.js?v=21');
+    const m = await import('./story.js?v=22');
     m.runStory({ esc, ROSTER: E.ROSTER, shrinkUrl, toast: (t) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); } });
     return;
   }
@@ -102,6 +102,7 @@ function leaveRoom(msg) {
 // ---------- reacting to room changes ----------
 function me() { return S.room?.players?.[S.pid]; }
 function myState() { return S.room?.state?.[S.pid]; }
+const secLabel = (v) => (v < 60 ? `${v} sec` : `${v / 60} min`);
 function isHost() { return S.room?.host === S.pid; }
 function phase() { return E.effectivePhase(S.room?.round, now()); }
 function nameOf(pid) { return S.room?.players?.[pid]?.name || S.room?.roster?.[pid] || pid; }
@@ -298,9 +299,11 @@ function hostPanel(approved, pending) {
       <div class="grid2">${approved.map(([pid, p]) => `<button class="chip ${p.playing ? '' : 'off'}" data-act="toggle" data-pid="${pid}">${nameRow(pid)}<span class="dot ${teamDot(pid)}"></span></button>`).join('')}</div>
       ${hasPair ? `<label class="toggle">Keep Javi &amp; Michelle apart<input type="checkbox" id="apart" ${S.seen.apart !== false ? 'checked' : ''}></label>` : ''}
       <label class="toggle">Perks on (try round 1 without)<input type="checkbox" id="perks" ${s.perks ? 'checked' : ''}></label>
+      <label class="toggle">Test mode (fast timers)<input type="checkbox" id="fast" ${s.fast ? 'checked' : ''}></label>
+      ${s.fast ? `<p class="muted" style="margin:-4px 0 4px">Spins every 15 s, catches and rescues confirm in 10 s, camping check after 10 s, recruit lock 20 s, poke every 10 s. Turn off for the party.</p>` : ''}
       <label class="toggle">New teams this round<input type="checkbox" id="reshuffle" ${firstRound ? 'checked disabled' : S.reshuffle ? 'checked' : ''}></label>
-      <div class="grid2"><label class="label" for="seekmin">SEEK TIME<select id="seekmin" class="field" style="height:44px;font-size:15px">${[10, 15, 20].map((m) => `<option ${s.seekSec === m * 60 ? 'selected' : ''} value="${m}">${m} min</option>`).join('')}</select></label>
-      <label class="label" for="hidemin">HIDE TIME<select id="hidemin" class="field" style="height:44px;font-size:15px">${[1, 2, 3].map((m) => `<option ${s.hideSec === m * 60 ? 'selected' : ''} value="${m}">${m} min</option>`).join('')}</select></label></div>
+      <div class="grid2"><label class="label" for="seekmin">SEEK TIME<select id="seekmin" class="field" style="height:44px;font-size:15px">${(s.fast ? [120, 300, 600, 900] : [600, 900, 1200]).map((v) => `<option ${s.seekSec === v ? 'selected' : ''} value="${v}">${secLabel(v)}</option>`).join('')}</select></label>
+      <label class="label" for="hidemin">HIDE TIME<select id="hidemin" class="field" style="height:44px;font-size:15px">${(s.fast ? [15, 30, 60, 120] : [60, 120, 180]).map((v) => `<option ${s.hideSec === v ? 'selected' : ''} value="${v}">${secLabel(v)}</option>`).join('')}</select></label></div>
       <button class="btn" data-act="start" ${ready < 2 ? 'disabled' : ''}>START ROUND ${(room.round?.n || 0) + 1}</button>
       <button class="btn ghost sm" data-act="qr">SHOW QR FOR THE TV</button></div>`;
 }
@@ -352,8 +355,8 @@ function playerPanel(approved) {
       ${room.teams ? `<p class="muted"><span class="dot red" style="display:inline-block"></span> Candy Cane &nbsp; <span class="dot" style="display:inline-block"></span> Mistletoe</p>` : ''}
     </div>
     <div class="card flat"><p class="label cyan">NEXT ROUND</p>
-      <div class="grid2"><div class="stat"><span class="label">HIDE</span><b style="font-size:22px">${Math.round(s.hideSec / 60)} MIN</b></div>
-      <div class="stat"><span class="label">SEEK</span><b style="font-size:22px">${Math.round(s.seekSec / 60)} MIN</b></div></div>
+      <div class="grid2"><div class="stat"><span class="label">HIDE</span><b style="font-size:22px">${secLabel(s.hideSec).toUpperCase()}</b></div>
+      <div class="stat"><span class="label">SEEK</span><b style="font-size:22px">${secLabel(s.seekSec).toUpperCase()}</b></div></div>
       <p class="soft">Perks: <b style="color:${s.perks ? 'var(--mint)' : 'var(--muted)'}">${s.perks ? 'ON' : 'OFF'}</b>. ${esc(nameOf(room.host))} starts the round. Stay close to the start spot.</p></div>`;
 }
 
@@ -541,6 +544,7 @@ function moreMenu() {
   const hostOpts = isHost()
     ? `<button class="btn sm" data-act="edit-zone">EDIT ZONE &amp; JAIL ON MAP</button>
        <button class="btn ghost sm" data-act="set-jail">SET JAIL TO WHERE I'M STANDING</button>
+       ${S.room?.players?.[E.BOT.pid] ? `<button class="btn ghost sm" data-act="bot-remove">REMOVE TEST BOT</button>` : `<button class="btn ghost sm" data-act="bot-add">ADD TEST BOT (FAKE PLAYER)</button>`}
        <button class="btn ghost sm" data-act="add-name">ADD A NAME</button>
        <button class="btn ghost sm" data-act="release">LET SOMEONE REJOIN (NEW PHONE)</button>
        <button class="btn ghost sm" data-act="give-host">MAKE SOMEONE ELSE HOST</button>
@@ -689,6 +693,8 @@ document.addEventListener('click', async (ev) => {
       case 'album': closeModal(); await openAlbum(code); break;
       case 'reprofile': closeModal(); askProfile(); break;
       case 'close': closeModal(); break;
+      case 'bot-add': await E.addBot(db, code); closeModal(); toast('Test Bot joined. It never moves and says yes to everything after 10-30 s.'); break;
+      case 'bot-remove': await E.removeBot(db, code); closeModal(); toast('Test Bot removed'); break;
       case 'edit-zone': closeModal(); if (!S.locOn) startLocation(); await openZoneEditor(S, toast); break;
       case 'set-jail': if (!S.loc) { toast('Turn on location first'); break; } await E.setJail(db, code, { lat: S.loc.lat, lng: S.loc.lng, ...(S.room?.jail?.r ? { r: S.room.jail.r } : {}) }); closeModal(); toast('Jail moved to your spot'); break;
       case 'add-name': { const n = prompt('Name to add'); if (n && n.trim()) { await E.addRosterName(db, code, n.trim()); toast(`${n.trim()} can join now`); } closeModal(); break; }
@@ -709,8 +715,13 @@ document.addEventListener('change', async (ev) => {
   if (!code || !isHost()) return;
   try {
     if (id === 'perks') await E.setSetting(db, code, 'perks', ev.target.checked);
-    if (id === 'seekmin') await E.setSetting(db, code, 'seekSec', +ev.target.value * 60);
-    if (id === 'hidemin') await E.setSetting(db, code, 'hideSec', +ev.target.value * 60);
+    if (id === 'seekmin') await E.setSetting(db, code, 'seekSec', +ev.target.value);
+    if (id === 'hidemin') await E.setSetting(db, code, 'hideSec', +ev.target.value);
+    if (id === 'fast') {
+      await E.setSetting(db, code, 'fast', ev.target.checked);
+      if (ev.target.checked) { await E.setSetting(db, code, 'hideSec', 15); await E.setSetting(db, code, 'seekSec', 300); }
+      else { await E.setSetting(db, code, 'hideSec', 120); await E.setSetting(db, code, 'seekSec', 900); }
+    }
     if (id === 'reshuffle') S.reshuffle = ev.target.checked;
     if (id === 'apart') { S.seen.apart = ev.target.checked; saveSeen(); }
   } catch (e) { toast(e.message); }
