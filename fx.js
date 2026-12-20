@@ -1,5 +1,5 @@
 // Sounds, pixel cats, the "tribute caught" animation and the live gas map.
-import { centroid } from './geo.js?v=9';
+import { centroid } from './geo.js?v=10';
 
 // ---------- sound: real <audio> plays even when Web Audio is muted ----------
 const SR = 22050;
@@ -61,8 +61,11 @@ export function unlockSound() {
   unlocked = true;
   try { A.src = url('silent'); A.play().then(() => A.pause()).catch(() => { unlocked = false; }); } catch (e) { unlocked = false; }
 }
+// hiders' phones stay silent so they never give away their spot (Jingle Bells is the exception)
+let quiet = () => false;
+export function setQuiet(fn) { quiet = fn; }
 export function play(kind) {
-  if (!A) return;
+  if (!A || (kind !== 'jingle' && quiet())) return;
   try { A.pause(); A.src = url(kind); A.currentTime = 0; A.volume = 1; A.play().catch(() => {}); } catch (e) {}
 }
 
@@ -120,7 +123,7 @@ function next() {
 }
 
 // ---------- live gas map ----------
-export function gasMapHtml(zone, until, scale = 0.75) {
+export function gasMapHtml(zone, until, elapsed = 0, scale = 0.75) {
   const lats = zone.map((p) => p.lat), lngs = zone.map((p) => p.lng);
   const box = { minLat: Math.min(...lats), maxLat: Math.max(...lats), minLng: Math.min(...lngs), maxLng: Math.max(...lngs) };
   const W = 300, H = 210, pad = 14;
@@ -134,11 +137,11 @@ export function gasMapHtml(zone, until, scale = 0.75) {
     <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Map: the safe zone is shrinking, your dot shows where you are">
       <defs><pattern id="gasp" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#2E5C2A"></rect><rect width="4" height="4" fill="#3F7A36"></rect></pattern></defs>
       <polygon points="${pts}" fill="url(#gasp)" stroke="#5EE6A8" stroke-width="2" stroke-dasharray="5 4" opacity="0.9"></polygon>
-      <g class="gas-safe" style="transform-origin:${cx.toFixed(1)}px ${cy.toFixed(1)}px;--gs:${scale}">
+      <g class="gas-safe" style="transform-origin:${cx.toFixed(1)}px ${cy.toFixed(1)}px;--gs:${scale};animation-delay:-${Math.min(45, elapsed).toFixed(1)}s">
         <polygon points="${pts}" fill="#15112D" stroke="#FFD23F" stroke-width="3"></polygon></g>
       <circle data-gasme r="6" cx="-20" cy="-20" fill="#FF6B6B" stroke="#000" stroke-width="2"></circle>
     </svg>
-    <p class="muted">Stay inside the gold line. The green is gas. Red dot = you.</p></div>`;
+    <p class="muted">The gold line closes in slowly. Stay inside it. Green is gas. Red dot = you.</p></div>`;
 }
 export function updateGasMap(loc) {
   const dot = document.querySelector('[data-gasme]');

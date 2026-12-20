@@ -1,8 +1,8 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=9';
-import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=9';
-import * as FX from './fx.js?v=9';
+import * as P from './perks.js?v=10';
+import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=10';
+import * as FX from './fx.js?v=10';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -11,6 +11,8 @@ const $layer = () => document.getElementById('layer');
 const fresh = (l) => l && C.now() - l.t < 60000;
 
 // ---------- zone with Gas / Hot Feet ----------
+// gas closes in slowly: full size down to 75% over the first 45 seconds
+export function gasScale(e, now) { return 1 - 0.25 * Math.min(1, Math.max(0, (now - e.t) / 45000)); }
 function scalePoly(poly, f) {
   const c = centroid(poly);
   return poly.map((p) => ({ lat: c.lat + (p.lat - c.lat) * f, lng: c.lng + (p.lng - c.lng) * f }));
@@ -19,7 +21,8 @@ export function myZone() {
   const S = C.S, room = S.room, now = C.now();
   const base = room?.zone || JOINVILLE.zone;
   if (!room || !['hide', 'seek'].includes(C.phase())) return base;
-  if (P.gasOn(room, now)) return scalePoly(base, 0.75);
+  const gas = P.activeEffects(room, now, 'gas')[0];
+  if (gas) return scalePoly(base, gasScale(gas[1], now));
   const hf = P.activeEffects(room, now, 'hotfeet').find(([, e]) => e.by === S.pid);
   if (hf) {
     const e = hf[1], big = e.t + 60000;
@@ -92,9 +95,16 @@ export function effectBanners(st) {
   const lock = P.jailLock(room, now);
   if (lock && lock.by !== me) out.push(`<div class="banner cyan">Jail is guarded: recruiting in progress ${until(lock.until)}</div>`);
   for (const [k, e] of P.activeEffects(room, now)) {
+    if (S.minimized?.[k]) {
+      if (e.type === 'radar' && st.status === 'free' && now >= e.revealAt && !e.ghosted?.[me]) out.push(revealedMini(k, e, "YOU'VE BEEN REVEALED"));
+      if (e.type === 'exposed' && e.by === me) out.push(revealedMini(k, e, 'YOU GOT EXPOSED'));
+      if (e.type === 'radar' && e.by === me && now >= e.revealAt) out.push(`<div class="minimap">${radarHtml('RADAR: ALL HIDERS', dots((s2, pid) => s2.status === 'free' && !e.ghosted?.[pid]), 'var(--mint)', e.until)}</div>`);
+      if (e.type === 'sight' && e.by === me) out.push(`<div class="minimap">${radarHtml('SEEKER SIGHT', dots(isSeeker), 'var(--coral)', e.until)}</div>`);
+      if (e.type === 'exposed' && st.role === 'seeker') out.push(`<div class="minimap">${radarHtml('A HIDER GOT EXPOSED', dots((s2, pid) => pid === e.by), 'var(--mint)', e.until)}</div>`);
+    }
     switch (e.type) {
       case 'jammer': if (st.role === 'hider') out.push(`<div class="banner red">PERKS JAMMED ${until(e.until)}</div>`); break;
-      case 'gas': out.push(FX.gasMapHtml(room.zone || JOINVILLE.zone, e.until)); break;
+      case 'gas': out.push(FX.gasMapHtml(room.zone || JOINVILLE.zone, e.until, (now - e.t) / 1000)); break;
       case 'snowed': if (e.by !== me && st.role === 'hider') out.push(`<div class="banner cyan">A seeker is Snowed In! ${until(e.until)}</div>`); break;
       case 'campfreeze':
         if (e.by !== me && st.status === 'free' && (st.freeSince || 0) >= e.t - 1000) out.push(`<div class="banner gold pulse">YOU'RE FREE! RUN! ${until(e.until)}</div>`);
@@ -153,6 +163,7 @@ export function effectModal(st) {
         <p class="big" style="font-size:30px">${nm(e.by).toUpperCase()} IS BEING A LITTLE BITCH</p>
         <p class="soft">They camped the jail and refused to leave. Everyone in jail is free. They're frozen for 20 seconds.</p>
         <button class="btn" data-act="poke-ok" data-key="shame${k}">LMAO OK</button></div>` };
+    if (S.minimized?.[k]) continue;
     if (e.type === 'radar' && st.status === 'free' && now >= e.revealAt && !e.ghosted?.[me]) return revealed(k, e, 'YOU\'VE BEEN REVEALED', 'A seeker used Radar. They can see your spot right now. MOVE!');
     if (e.type === 'exposed' && e.by === me) return revealed(k, e, 'YOU GOT EXPOSED', 'Backfire! The seekers can see your spot. MOVE!');
     if (e.type === 'poke' && e.target === me && !S.dismissed?.[k]) return { key: 'poke' + k, onShow: () => C.beep(3, 1200),
@@ -168,10 +179,10 @@ export function effectModal(st) {
     if (e.type === 'radar' && e.by === me) {
       if (now < e.revealAt) return { key: 'scan' + k, html: `<div class="card" style="text-align:center"><p class="label cyan">RADAR</p><p class="big">SCANNING...</p><p class="count" data-clock="until:${e.revealAt}">5</p></div>` };
       const pts = dots((st2, pid) => st2.status === 'free' && !e.ghosted?.[pid]);
-      return { key: 'radar' + k + pts.sig, html: radarHtml('RADAR: ALL HIDERS', pts, 'var(--mint)', e.until) };
+      return { key: 'radar' + k + pts.sig, min: k, html: radarHtml('RADAR: ALL HIDERS', pts, 'var(--mint)', e.until, true) };
     }
-    if (e.type === 'sight' && e.by === me) { const pts = dots(isSeeker); return { key: 'sight' + k + pts.sig, html: radarHtml('SEEKER SIGHT', pts, 'var(--coral)', e.until) }; }
-    if (e.type === 'exposed' && st.role === 'seeker') { const pts = dots((s2, pid) => pid === e.by); return { key: 'exp' + k + pts.sig, html: radarHtml('A HIDER GOT EXPOSED', pts, 'var(--mint)', e.until) }; }
+    if (e.type === 'sight' && e.by === me) { const pts = dots(isSeeker); return { key: 'sight' + k + pts.sig, min: k, html: radarHtml('SEEKER SIGHT', pts, 'var(--coral)', e.until, true) }; }
+    if (e.type === 'exposed' && st.role === 'seeker') { const pts = dots((s2, pid) => pid === e.by); return { key: 'exp' + k + pts.sig, min: k, html: radarHtml('A HIDER GOT EXPOSED', pts, 'var(--mint)', e.until, true) }; }
     if (e.type === 'compass' && e.by === me && !(S.hideCompass && S.hideCompass > e.t)) return { key: 'compass' + k, html: compassHtml(e) };
   }
   if (S.campAsk) return { key: 'camp', html: `<div class="card" style="text-align:center;border-color:var(--gold)"><p class="label gold">JAIL CHECK</p>
@@ -184,10 +195,18 @@ function revealed(k, e, title, sub) {
   const S = C.S;
   S.catFor = S.catFor || {};
   if (S.catFor[k] == null) { S.catFor[k] = (S.seen.catN || 0) % 3; S.seen.catN = (S.seen.catN || 0) + 1; try { localStorage.setItem('mh-seen', JSON.stringify(S.seen)); } catch (x) {} }
-  return { key: 'revealed' + k, cls: 'red', onShow: () => FX.play('alarm'),
+  return { key: 'revealed' + k, cls: 'red', min: k, onShow: () => FX.play('alarm'),
     html: `<div class="card redcard" style="text-align:center"><p class="label">ALERT</p><p class="big" style="font-size:36px">${title}</p>
       <div style="align-self:center">${FX.catSvg(S.catFor[k], 190)}</div><p class="label">${FX.CATS[S.catFor[k]].name} IS DISAPPOINTED IN YOU</p>
-      <p class="soft">${sub}</p><p class="timer" style="font-size:36px" data-clock="until:${e.until}"></p></div>` };
+      <p class="soft">${sub}</p><p class="timer" style="font-size:36px" data-clock="until:${e.until}"></p><p class="label">TAP ANYWHERE TO SHRINK</p></div>` };
+}
+// the small version that sits inside the game screen after a tap
+function revealedMini(k, e, title) {
+  const S = C.S, i = S.catFor?.[k] ?? 0;
+  return `<div class="card" style="background:#D7263D;border-color:#000;color:#fff;flex-direction:row;align-items:center;gap:12px;padding:10px 14px">
+    <div style="flex:none">${FX.catSvg(i, 64)}</div><div style="flex:1"><p class="label" style="color:#fff">${FX.CATS[i].name} SAYS MOVE</p>
+    <p style="margin:2px 0 0;font-family:var(--hd);font-size:18px">${title}</p></div>
+    <p class="timer" style="font-size:22px" data-clock="until:${e.until}"></p></div>`;
 }
 
 function dots(filter) {
@@ -201,7 +220,7 @@ function dots(filter) {
   return { list, sig: list.map((d) => d.pid + Math.round(d.l.lat * 1e5) + Math.round(d.l.lng * 1e5)).join('') };
 }
 
-function radarHtml(title, pts, color, until) {
+function radarHtml(title, pts, color, until, canShrink) {
   const S = C.S, R = 120, max = 200;
   const center = S.loc || centroid(S.room.zone || JOINVILLE.zone);
   const items = pts.list.map((d) => {
@@ -218,7 +237,7 @@ function radarHtml(title, pts, color, until) {
       <text x="${R}" y="16" text-anchor="middle" fill="#A9A3CC" font-size="11" font-family="monospace">N</text>
       <rect x="${R - 7}" y="${R - 7}" width="14" height="14" fill="#FFD23F" stroke="#000" stroke-width="2"></rect>${items}</svg>
     <p class="muted">${pts.list.length ? 'You are the gold square. North is up. Rings: 100 m, 200 m.' : 'Nobody has a GPS signal right now.'}</p>
-    <p class="count" style="font-size:24px" data-clock="until:${until}"></p></div>`;
+    <p class="count" style="font-size:24px" data-clock="until:${until}"></p>${canShrink ? '<p class="label">TAP ANYWHERE TO SHRINK</p>' : ''}</div>`;
 }
 
 function compassHtml(e) {
@@ -344,7 +363,7 @@ export async function savePhoto(kind, photo, extra = {}) {
   } catch (e) {}
 }
 
-export function openSelfie({ need, title, sub, onOk }) {
+export function openSelfie({ need, title, sub, onOk, allowUpload }) {
   const L = $layer();
   const S = C.S;
   if (S.seen.flash === undefined) S.seen.flash = true;
@@ -353,6 +372,7 @@ export function openSelfie({ need, title, sub, onOk }) {
     <video playsinline muted autoplay style="width:100%;border-radius:10px;border:3px solid var(--line);transform:scaleX(-1);background:#000;aspect-ratio:3/4;object-fit:cover"></video>
     <canvas hidden></canvas><p class="label gold" data-selfie-msg>STARTING CAMERA...</p>
     <button class="btn" data-sel="snap" disabled>SNAP</button>
+    ${allowUpload ? '<label class="btn ghost sm" style="display:flex;align-items:center;justify-content:center;cursor:pointer">CHOOSE FROM PHOTOS<input type="file" accept="image/*" data-sel-file hidden></label>' : ''}
     <div class="row"><button class="link" style="flex:1" data-sel="flash"></button><button class="link" style="flex:1" data-sel="cancel">Cancel</button></div></div>
     <div data-whiteout hidden style="position:fixed;inset:0;background:#fff;z-index:40"></div>`;
   const video = L.querySelector('video'), canvas = L.querySelector('canvas'), msg = L.querySelector('[data-selfie-msg]'), snap = L.querySelector('[data-sel="snap"]');
@@ -369,6 +389,23 @@ export function openSelfie({ need, title, sub, onOk }) {
   navigator.mediaDevices?.getUserMedia({ video: { facingMode: 'user', width: { ideal: 720 } }, audio: false })
     .then((s) => { stream = s; video.srcObject = s; snap.disabled = false; msg.textContent = (need > 1 ? `GET ${need} FACES IN THE SHOT` : 'SHOW YOUR FACE') + (S.seen.flash ? ' · TURN YOUR BRIGHTNESS UP' : ''); })
     .catch(() => { msg.textContent = 'CAMERA BLOCKED. ALLOW CAMERA FOR THIS SITE IN SETTINGS.'; });
+  const fileIn = L.querySelector('[data-sel-file]');
+  if (fileIn) fileIn.onchange = () => {
+    const f = fileIn.files && fileIn.files[0]; if (!f) return;
+    const im = new Image();
+    im.onload = async () => {
+      const k = Math.min(1, 1280 / Math.max(im.width, im.height));
+      canvas.width = Math.round(im.width * k); canvas.height = Math.round(im.height * k);
+      canvas.getContext('2d').drawImage(im, 0, 0, canvas.width, canvas.height);
+      URL.revokeObjectURL(im.src);
+      if (!detector && !detectorFailed) { try { detector = await Promise.race([loadDetector(), new Promise((_, r) => setTimeout(r, 6000))]); } catch (e) { detectorFailed = true; } }
+      let faces = need;
+      if (detector) { try { faces = detector.detect(canvas).detections.length; } catch (e) { faces = need; } }
+      if (faces >= need) { const photo = shrink(canvas, 640, 0.7); canvas.width = 1; close(); onOk(faces, photo); }
+      else msg.textContent = `NO FACE FOUND IN THAT PHOTO. TRY ANOTHER`;
+    };
+    im.src = URL.createObjectURL(f);
+  };
   L.onclick = async (ev) => {
     const b = ev.target.closest('[data-sel]'); if (!b) return;
     if (b.dataset.sel === 'cancel') return close();

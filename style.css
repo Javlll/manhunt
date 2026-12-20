@@ -107,7 +107,7 @@ body.touring #modal,body.touring #layer{padding-bottom:90px}
 #modal.red .redcard .timer{color:#FFD23F}
 /* gas map */
 .gasmap svg{display:block;border-radius:10px;background:#0B0918}
-.gas-safe{transform:scale(var(--gs));animation:gasin 4s ease-out}
+.gas-safe{transform:scale(var(--gs));animation:gasin 45s linear both}
 @keyframes gasin{from{transform:scale(1)}to{transform:scale(var(--gs))}}
 @media (prefers-reduced-motion:reduce){.gas-safe{animation:none}}
 /* tribute caught */
@@ -122,3 +122,6 @@ body.touring #modal,body.touring #layer{padding-bottom:90px}
 @keyframes rise{0%{transform:translateY(55vh);opacity:0}18%{opacity:1}35%{transform:translateY(0)}78%{transform:translateY(-4vh);opacity:1}100%{transform:translateY(-70vh);opacity:0}}
 @keyframes skyin{0%{opacity:0}10%{opacity:1}85%{opacity:1}100%{opacity:0}}
 @media (prefers-reduced-motion:reduce){.fallen-card,.fallen-sky{animation:none}}
+.minimap .card{box-shadow:none;padding:10px}
+.minimap svg{max-width:200px !important}
+#modal[data-min]{cursor:pointer}

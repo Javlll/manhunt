@@ -1,10 +1,10 @@
-import { firebaseDB, memoryDB } from './db.js?v=9';
-import * as E from './engine.js?v=9';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=9';
-import * as P from './perks.js?v=9';
-import * as PU from './perks-ui.js?v=9';
-import * as FX from './fx.js?v=9';
-import { firebaseConfig } from './firebase-config.js?v=9';
+import { firebaseDB, memoryDB } from './db.js?v=10';
+import * as E from './engine.js?v=10';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=10';
+import * as P from './perks.js?v=10';
+import * as PU from './perks-ui.js?v=10';
+import * as FX from './fx.js?v=10';
+import { firebaseConfig } from './firebase-config.js?v=10';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -31,7 +31,13 @@ document.addEventListener('pointerdown', () => {
   if (!S.audio) { try { S.audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
   if (S.audio?.state === 'suspended') S.audio.resume();
 }, { passive: true });
+function isQuiet() {
+  const st = S.room?.state?.[S.pid];
+  return !!(st && st.status === 'free' && ['hide', 'seek'].includes(E.effectivePhase(S.room.round, S.db.now())));
+}
+FX.setQuiet(isQuiet);
 function beep(times = 1, freq = 880) {
+  if (isQuiet()) return;
   if (navigator.vibrate) navigator.vibrate(Array.from({ length: times * 2 - 1 }, (_, i) => (i % 2 ? 120 : 250)));
   const a = S.audio; if (!a) return;
   for (let i = 0; i < times; i++) {
@@ -318,7 +324,7 @@ function shrinkUrl(url, size, q) {
   });
 }
 function askProfile() {
-  PU.openSelfie({ need: 1, title: 'PROFILE PIC', sub: 'Your player pic for tonight. It shows next to your name, and when you get caught. Saved to the party album.',
+  PU.openSelfie({ need: 1, allowUpload: true, title: 'PROFILE PIC', sub: 'Your player pic for tonight. It shows next to your name, and when you get caught. Saved to the party album.',
     onOk: async (f, photo) => {
       const small = await shrinkUrl(photo, 160, 0.75);
       if (small) await E.setAvatar(S.db, S.code, S.pid, small);
@@ -479,6 +485,7 @@ function renderModal(force) {
     if (key.startsWith('rescue') && key !== S.modalKey) beep(2, 990);
     if (em && key === em.key && key !== S.modalKey && em.onShow) em.onShow();
     $modal.className = em && key === em.key && em.cls ? em.cls : '';
+    if (em && key === em.key && em.min) $modal.dataset.min = em.min; else delete $modal.dataset.min;
     if (key.startsWith('catch') && key !== S.modalKey) FX.play('alarm');
     S.modalKey = key; $modal.innerHTML = html; $modal.hidden = false; updateClocks(); PU.updateCompass();
   }
@@ -586,6 +593,10 @@ function qrModal() {
 
 // ---------- taps ----------
 document.addEventListener('click', async (ev) => {
+  if ($modal.dataset.min && ev.target.closest('#modal') && !ev.target.closest('button')) {
+    S.minimized = { ...(S.minimized || {}), [$modal.dataset.min]: 1 };
+    delete $modal.dataset.min; S.modalKey = ''; render(); return;
+  }
   const el = ev.target.closest('[data-act]');
   if (!el || el.disabled) return;
   const act = el.dataset.act, pid = el.dataset.pid;
@@ -788,7 +799,7 @@ async function setupTour() {
   const STEPS = [
     ['Join screen', async () => { S.code = null; S.pid = null; S.room = null; S.home = { step: 'code', code: '', roster: null, hosting: false, msg: '' }; }],
     ['Pick your name (others already in)', async () => { await enter(room({ phase: 'lobby', host: 'javi' })); S.code = null; S.home = { step: 'name', code, roster: S.room, hosting: false, msg: '' }; }],
-    ['Profile pic selfie', async () => { await enter(room({ phase: 'lobby', host: 'jeran' })); PU.openSelfie({ need: 1, title: 'PROFILE PIC', sub: 'Tour: tap SNAP to try it. Nothing is saved.', onOk: () => toast('Looking good!') }); }],
+    ['Profile pic selfie', async () => { await enter(room({ phase: 'lobby', host: 'jeran' })); PU.openSelfie({ need: 1, allowUpload: true, title: 'PROFILE PIC', sub: 'Tour: tap SNAP to try it. Nothing is saved.', onOk: () => toast('Looking good!') }); }],
     ['Lobby (host view)', async () => { const r = room({ phase: 'lobby', host: 'javi' }); r.players.stacey = { name: 'Stacey', uid: 'bot', approved: false, playing: true }; r.scores = null; await enter(r); }],
     ['Waiting to be let in (player)', async () => { const r = room({ phase: 'lobby', host: 'jeran' }); r.players.javi.approved = false; r.scores = null; await enter(r); }],
     ['Lobby (player view)', async () => { const r = room({ phase: 'lobby', host: 'jeran' }); r.scores = null; await enter(r); }],
@@ -853,7 +864,7 @@ async function setupTour() {
   }
   async function go(n) {
     i = (n + STEPS.length) % STEPS.length;
-    S.userModal = null; S.campAsk = false; S.campSince = null; S.album = null; S.dismissed = {}; S.cheatUntil = 0; S.frozenAt = null; S.toast = '';
+    S.userModal = null; S.campAsk = false; S.campSince = null; S.album = null; S.dismissed = {}; S.minimized = {}; S.cheatUntil = 0; S.frozenAt = null; S.toast = '';
     const fl = document.getElementById('fallen'); if (fl) fl.hidden = true; S.hideCompass = 0; S.effSig = ''; S.modalKey = '';
     S.seen = { tut: 1, flash: S.seen.flash !== false, ...Object.fromEntries(Object.entries(S.seen).filter(([k]) => k.startsWith('safe'))) };
     S.seen['safe' + code + 2] = 1;
