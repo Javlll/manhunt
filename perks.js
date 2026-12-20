@@ -1,6 +1,6 @@
 // Perk wheels, recruiting and the camping check. Same db API as engine.js.
-import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=8';
-export { catchCut } from './engine.js?v=8';
+import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=9';
+export { catchCut } from './engine.js?v=9';
 
 const R = (code) => `rooms/${code}`;
 const SPIN_COOLDOWN = 120000;
@@ -12,7 +12,7 @@ export const HIDER_WHEEL = [
   ['invis', 5], ['sight', 15], ['closest', 20], ['ghost', 10], ['hotfeet', 10], ['nothing', 25], ['exposed', 15],
 ];
 export const PERK = {
-  radar: { name: 'RADAR', desc: 'See every hider for 2 seconds. Hiders with Ghost Mode get 5 seconds to block it.' },
+  radar: { name: 'RADAR', desc: 'See every hider for 10 seconds. Hiders with Ghost Mode get 5 seconds to block it.' },
   compass: { name: 'COMPASS', desc: 'An arrow points to the closest hider for 20 seconds.' },
   hotcold: { name: 'HOT & COLD', desc: '30 seconds of cold to HOT as you get closer to a hider.' },
   jingle: { name: 'JINGLE BELLS', desc: 'A random hider\'s phone plays HO HO HO and flashes.' },
@@ -28,7 +28,7 @@ export const PERK = {
   exposed: { name: 'EXPOSED!', desc: 'Backfire! Seekers see your spot for 2 seconds.' },
 };
 // how long each effect lasts (ms)
-export const DUR = { radar: 2000, compass: 20000, hotcold: 30000, jingle: 6000, jammer: 60000, gas: 60000, snowed: 15000,
+export const DUR = { radar: 10000, compass: 20000, hotcold: 30000, jingle: 6000, jammer: 60000, gas: 60000, snowed: 15000,
   invis: 20000, sight: 2000, closest: 6000, hotfeet: 75000, exposed: 2000, campfreeze: 20000 };
 export const GHOST_WINDOW = 5000, INVIS_MAX_FREEZE = 15000, RECRUIT_LOCK = 60000, CAMP_SEC = 60;
 const INSTANT = new Set(['nothing', 'snowed', 'exposed']);
@@ -200,8 +200,9 @@ export async function campingRelease(db, code, seekerPid) {
     await db.tx(`${R(code)}/state/${p}`, (s) => { did = !!(s && s.status === 'jail'); return did ? { ...s, status: 'free', freeSince: now, caughtAt: null, caughtBy: null } : undefined; });
     if (did) n++;
   }
-  await addEffect(db, code, { type: 'campfreeze', by: seekerPid, t: now, until: now + DUR.campfreeze });
-  await log(db, code, `A seeker camped the jail: ${n} prisoner${n === 1 ? '' : 's'} free! Seeker frozen 20 s`);
+  await addEffect(db, code, { type: 'campfreeze', by: seekerPid, t: now, until: now + DUR.campfreeze, shame: true });
+  const who = (await db.get(`${R(code)}/players/${seekerPid}/name`)) || seekerPid;
+  await log(db, code, `${who} camped the jail and is being a little bitch. ${n} prisoner${n === 1 ? '' : 's'} free!`);
   return n;
 }
 
@@ -227,4 +228,9 @@ export async function pokeSeeker(db, code, prisonerPid, seekerPid) {
   if (!res.committed) return { ok: false, reason: 'Wait for your next poke' };
   await db.push(`${R(code)}/effects`, { type: 'poke', by: prisonerPid, target: seekerPid, t: now, until: now + 20000 });
   return { ok: true };
+}
+
+// seeker tapped "On my way" on a poke: the prisoner gets a maybe-heads-up
+export async function pokeAck(db, code, effectKey) {
+  await db.tx(`${R(code)}/effects/${effectKey}`, (e) => (e && e.type === 'poke' && !e.ack ? { ...e, ack: db.now(), until: Math.max(e.until, db.now() + 15000) } : undefined));
 }

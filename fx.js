@@ -1,0 +1,148 @@
+// Sounds, pixel cats, the "tribute caught" animation and the live gas map.
+import { centroid } from './geo.js?v=9';
+
+// ---------- sound: real <audio> plays even when Web Audio is muted ----------
+const SR = 22050;
+const urls = {};
+const A = typeof Audio !== 'undefined' ? new Audio() : null;
+if (A) { A.setAttribute('playsinline', ''); A.preload = 'auto'; }
+try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+
+function wavUrl(samples) {
+  const n = samples.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+  const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, SR, true);
+  v.setUint32(28, SR * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, samples[i])) * 32000, true);
+  return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+}
+function tone(out, start, dur, f, vol, shape = 'square') {
+  const s0 = Math.floor(start * SR), n = Math.floor(dur * SR);
+  for (let i = 0; i < n && s0 + i < out.length; i++) {
+    const t = i / SR, env = Math.min(1, i / 200) * Math.exp(-3 * t / dur);
+    const ph = (t * f) % 1;
+    const x = shape === 'square' ? (ph < 0.5 ? 1 : -1) * 0.6 + Math.sin(2 * Math.PI * f * 2 * t) * 0.2 : Math.sin(2 * Math.PI * f * t);
+    out[s0 + i] += x * vol * env;
+  }
+}
+const SOUNDS = {
+  silent: () => new Float32Array(SR / 10),
+  jingle: () => {
+    const E = 659, G = 784, C = 523, D = 587, q = 0.22, out = new Float32Array(SR * 6.4);
+    const song = [E, E, [E, 2], E, E, [E, 2], E, G, [C, 1.5], [D, 0.5], [E, 4]];
+    let t = 0;
+    for (let rep = 0; rep < 2; rep++) for (const n of song) {
+      const [f, len] = Array.isArray(n) ? n : [n, 1];
+      tone(out, t, q * len * 0.95, f, 0.5); tone(out, t, q * len * 0.95, f / 2, 0.25, 'sine');
+      t += q * len;
+    }
+    return out;
+  },
+  cannon: () => {
+    const out = new Float32Array(SR * 2.6);
+    let lp = 0;
+    for (let i = 0; i < out.length; i++) {
+      const t = i / SR;
+      lp += (Math.random() * 2 - 1 - lp) * 0.06;
+      const boom = Math.sin(2 * Math.PI * (48 - 18 * t) * t) * Math.exp(-2.2 * t) * 0.9 + lp * Math.exp(-3 * t) * 1.6;
+      const echo = t > 0.45 ? (Math.sin(2 * Math.PI * 40 * (t - 0.45)) * Math.exp(-3 * (t - 0.45)) * 0.35) : 0;
+      out[i] = boom + echo;
+    }
+    return out;
+  },
+  alarm: () => { const out = new Float32Array(SR * 1.6); for (let k = 0; k < 4; k++) { tone(out, k * 0.4, 0.18, 880, 0.55); tone(out, k * 0.4 + 0.2, 0.18, 660, 0.55); } return out; },
+  ding: () => { const out = new Float32Array(SR * 0.9); tone(out, 0, 0.18, 988, 0.5); tone(out, 0.2, 0.18, 1319, 0.5); tone(out, 0.4, 0.4, 1568, 0.5); return out; },
+};
+function url(kind) { return urls[kind] || (urls[kind] = wavUrl(SOUNDS[kind]())); }
+let unlocked = false;
+export function unlockSound() {
+  if (unlocked || !A) return;
+  unlocked = true;
+  try { A.src = url('silent'); A.play().then(() => A.pause()).catch(() => { unlocked = false; }); } catch (e) { unlocked = false; }
+}
+export function play(kind) {
+  if (!A) return;
+  try { A.pause(); A.src = url(kind); A.currentTime = 0; A.volume = 1; A.play().catch(() => {}); } catch (e) {}
+}
+
+// ---------- three pixel-art fat cats that take turns ----------
+const CAT = [
+  '....o..........o....',
+  '...oso........oso...',
+  '...osso......osso...',
+  '..obbbsoooooosbbbo..',
+  '..obbbbsbbbbsbbbbo..',
+  '.obbeebbbbbbbbeebbo.',
+  '.obbewbbbbbbbbewbbo.',
+  '.obbbbbbbppbbbbbbbo.',
+  '.obbbbbbmbbmbbbbbbo.',
+  'obbbbbbllllllbbbbbbo',
+  'obbbbbllllllllbbbbbo',
+  'obbbbbllllllllbbbbbo',
+  'obbbbbllllllllbbbbbo',
+  '.obbbbbllllllbbbbbo.',
+  '..oobbbbbbbbbbbboo..',
+  '....oooooooooooo....',
+];
+export const CATS = [
+  { name: 'CHONK', pal: { o: '#2B1606', b: '#F4A340', s: '#C46E1A', l: '#FFE3B8', e: '#1B1B1B', w: '#FFFFFF', p: '#FF8FA3', m: '#2B1606' } },
+  { name: 'SIR LOAF', pal: { o: '#22242E', b: '#9AA0B5', s: '#6E7488', l: '#E8EAF2', e: '#1B1B1B', w: '#FFFFFF', p: '#FF8FA3', m: '#22242E' } },
+  { name: 'BIG MAMA', pal: { o: '#0B0B12', b: '#2B2B3A', s: '#2B2B3A', l: '#F4F1FF', e: '#FFD23F', w: '#0B0B12', p: '#FF8FA3', m: '#0B0B12' } },
+];
+export function catSvg(i, size = 180) {
+  const c = CATS[i % CATS.length];
+  const px = [];
+  CAT.forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== '.') px.push(`<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${c.pal[ch]}"></rect>`); }));
+  return `<svg viewBox="0 0 20 16" width="${size}" height="${size * 0.8}" shape-rendering="crispEdges" role="img" aria-label="Pixel art fat cat named ${c.name}">${px.join('')}</svg>`;
+}
+
+// ---------- "tribute caught" animation ----------
+const queue = [];
+let showing = false;
+export function fallen({ name, by, avatar, initials }) {
+  queue.push({ name, by, avatar, initials });
+  if (!showing) next();
+}
+function next() {
+  const item = queue.shift();
+  let el = document.getElementById('fallen');
+  if (!item) { showing = false; if (el) el.hidden = true; return; }
+  showing = true;
+  if (!el) { el = document.createElement('div'); el.id = 'fallen'; document.body.appendChild(el); }
+  const face = item.avatar ? `<img src="${item.avatar}" alt="">` : `<div class="fallen-init">${item.initials}</div>`;
+  el.innerHTML = `<div class="fallen-sky"><div class="fallen-card"><div class="fallen-face">${face}</div>
+    <p class="label gold">TRIBUTE CAUGHT</p><p class="fallen-name">${item.name}</p>${item.by ? `<p class="fallen-by">caught by ${item.by}</p>` : ''}</div></div>`;
+  el.hidden = false;
+  play('cannon');
+  if (navigator.vibrate) navigator.vibrate([400, 150, 200]);
+  setTimeout(next, 4800);
+}
+
+// ---------- live gas map ----------
+export function gasMapHtml(zone, until, scale = 0.75) {
+  const lats = zone.map((p) => p.lat), lngs = zone.map((p) => p.lng);
+  const box = { minLat: Math.min(...lats), maxLat: Math.max(...lats), minLng: Math.min(...lngs), maxLng: Math.max(...lngs) };
+  const W = 300, H = 210, pad = 14;
+  const sx = (W - 2 * pad) / (box.maxLng - box.minLng || 1), sy = (H - 2 * pad) / (box.maxLat - box.minLat || 1);
+  const k = Math.min(sx, sy * 0.79);
+  const proj = (p) => [pad + (p.lng - box.minLng) * k + ((W - 2 * pad) - (box.maxLng - box.minLng) * k) / 2, H - pad - (p.lat - box.minLat) * k / 0.79 - ((H - 2 * pad) - (box.maxLat - box.minLat) * k / 0.79) / 2];
+  const pts = zone.map((p) => proj(p).map((n) => n.toFixed(1)).join(',')).join(' ');
+  const [cx, cy] = proj(centroid(zone));
+  window.__gasProj = proj;
+  return `<div class="card gasmap"><div class="row between"><p class="label coral">GAS! ZONE SHRINKING</p><p class="label gold" data-clock="until:${until}"></p></div>
+    <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Map: the safe zone is shrinking, your dot shows where you are">
+      <defs><pattern id="gasp" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#2E5C2A"></rect><rect width="4" height="4" fill="#3F7A36"></rect></pattern></defs>
+      <polygon points="${pts}" fill="url(#gasp)" stroke="#5EE6A8" stroke-width="2" stroke-dasharray="5 4" opacity="0.9"></polygon>
+      <g class="gas-safe" style="transform-origin:${cx.toFixed(1)}px ${cy.toFixed(1)}px;--gs:${scale}">
+        <polygon points="${pts}" fill="#15112D" stroke="#FFD23F" stroke-width="3"></polygon></g>
+      <circle data-gasme r="6" cx="-20" cy="-20" fill="#FF6B6B" stroke="#000" stroke-width="2"></circle>
+    </svg>
+    <p class="muted">Stay inside the gold line. The green is gas. Red dot = you.</p></div>`;
+}
+export function updateGasMap(loc) {
+  const dot = document.querySelector('[data-gasme]');
+  if (!dot || !loc || !window.__gasProj) return;
+  const [x, y] = window.__gasProj(loc);
+  dot.setAttribute('cx', x.toFixed(1)); dot.setAttribute('cy', y.toFixed(1));
+}

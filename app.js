@@ -1,9 +1,10 @@
-import { firebaseDB, memoryDB } from './db.js?v=8';
-import * as E from './engine.js?v=8';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=8';
-import * as P from './perks.js?v=8';
-import * as PU from './perks-ui.js?v=8';
-import { firebaseConfig } from './firebase-config.js?v=8';
+import { firebaseDB, memoryDB } from './db.js?v=9';
+import * as E from './engine.js?v=9';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=9';
+import * as P from './perks.js?v=9';
+import * as PU from './perks-ui.js?v=9';
+import * as FX from './fx.js?v=9';
+import { firebaseConfig } from './firebase-config.js?v=9';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -22,10 +23,11 @@ const saveSeen = () => localStorage.setItem('mh-seen', JSON.stringify(S.seen));
 const now = () => S.db.now();
 PU.initPerksUI({ S, E, esc, nameOf: (p) => nameOf(p), now: () => now(), render: () => render(), openModal: (k, h) => openModal(k, h),
   closeModal: () => closeModal(), toast: (m) => toast(m), beep: (a, b) => beep(a, b), phase: () => phase(), myState: () => myState(),
-  chooser: (a, b, c, d) => chooser(a, b, c, d) });
+  chooser: (a, b, c, d) => chooser(a, b, c, d), av: (p, z) => avatarHtml(p, z) });
 
 // ---------- sound + buzz ----------
 document.addEventListener('pointerdown', () => {
+  FX.unlockSound();
   if (!S.audio) { try { S.audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
   if (S.audio?.state === 'suspended') S.audio.resume();
 }, { passive: true });
@@ -39,7 +41,7 @@ function beep(times = 1, freq = 880) {
     o.start(t); o.stop(t + 0.25);
   }
 }
-function toast(msg) { S.toast = msg; S.toastT = Date.now(); render(); }
+function toast(msg, html) { S.toast = msg || (html ? ' ' : ''); S.toastHtml = html || null; S.toastT = Date.now(); render(); }
 
 // ---------- start ----------
 async function init() {
@@ -122,6 +124,14 @@ function loop() {
   if (S.toast && Date.now() - S.toastT > 3500) { S.toast = ''; render(); }
   const st = myState();
   PU.perkLoop(st);
+  FX.updateGasMap(S.loc);
+  const caught = Object.entries(S.room.catches || {}).filter(([, c]) => (c.status === 'yes' || c.status === 'auto') && c.resolvedAt);
+  if (!S.fallenSeen) { S.fallenSeen = {}; caught.forEach(([h, c]) => { S.fallenSeen[h + c.resolvedAt] = 1; }); }
+  for (const [h, c] of caught) {
+    if (S.fallenSeen[h + c.resolvedAt]) continue;
+    S.fallenSeen[h + c.resolvedAt] = 1;
+    if (now() - c.resolvedAt < 20000) showFallen(h, c.seeker);
+  }
   if (S.loc && Date.now() - (S.zoneT || 0) > 2000) {
     S.zoneT = Date.now();
     const z = zoneStatus(S.loc, PU.myZone(), S.loc.acc);
@@ -203,7 +213,7 @@ function render() {
     const ph = phase();
     html = ['hide', 'seek'].includes(ph) ? gameView(ph) : lobbyView(ph);
   }
-  if (S.toast) html += `<div class="toast banner gold" role="status">${esc(S.toast)}</div>`;
+  if (S.toast) html += `<div class="toast" role="status">${S.toastHtml || esc(S.toast)}</div>`;
   $app.innerHTML = html;
   updateClocks();
   renderModal(true);
@@ -270,10 +280,10 @@ function hostPanel(approved, pending) {
   const ready = approved.filter(([, p]) => p.playing).length;
   const s = room.settings || E.DEFAULTS;
   const firstRound = !(room.round?.n);
-  return `${pending.length ? `<div class="card"><p class="label gold">WANTS TO JOIN</p>${pending.map(([pid, p]) => `<div class="row between"><b>${esc(p.name)}</b><div class="row"><button class="btn mint sm" style="width:auto" data-act="approve" data-pid="${pid}">LET IN</button><button class="link danger" data-act="decline" data-pid="${pid}">No</button></div></div>`).join('')}</div>` : ''}
+  return `${pending.length ? `<div class="card"><p class="label gold">WANTS TO JOIN</p>${pending.map(([pid, p]) => `<div class="row between"><b>${nameRow(pid, 36)}</b><div class="row"><button class="btn mint sm" style="width:auto" data-act="approve" data-pid="${pid}">LET IN</button><button class="link danger" data-act="decline" data-pid="${pid}">No</button></div></div>`).join('')}</div>` : ''}
     <div class="card"><div class="row between"><h2>PLAYERS</h2><p class="label mint">${ready} PLAYING</p></div>
       <p class="muted">Tap a name to sit them out.</p>
-      <div class="grid2">${approved.map(([pid, p]) => `<button class="chip ${p.playing ? '' : 'off'}" data-act="toggle" data-pid="${pid}">${esc(p.name)}<span class="dot ${teamDot(pid)}"></span></button>`).join('')}</div>
+      <div class="grid2">${approved.map(([pid, p]) => `<button class="chip ${p.playing ? '' : 'off'}" data-act="toggle" data-pid="${pid}">${nameRow(pid)}<span class="dot ${teamDot(pid)}"></span></button>`).join('')}</div>
       ${hasPair ? `<label class="toggle">Keep Javi &amp; Michelle apart<input type="checkbox" id="apart" ${S.seen.apart !== false ? 'checked' : ''}></label>` : ''}
       <label class="toggle">Perks on (try round 1 without)<input type="checkbox" id="perks" ${s.perks ? 'checked' : ''}></label>
       <label class="toggle">New teams this round<input type="checkbox" id="reshuffle" ${firstRound ? 'checked disabled' : S.reshuffle ? 'checked' : ''}></label>
@@ -281,6 +291,40 @@ function hostPanel(approved, pending) {
       <label class="label" for="hidemin">HIDE TIME<select id="hidemin" class="field" style="height:44px;font-size:15px">${[1, 2, 3].map((m) => `<option ${s.hideSec === m * 60 ? 'selected' : ''} value="${m}">${m} min</option>`).join('')}</select></label></div>
       <button class="btn" data-act="start" ${ready < 2 ? 'disabled' : ''}>START ROUND ${(room.round?.n || 0) + 1}</button>
       <button class="btn ghost sm" data-act="qr">SHOW QR FOR THE TV</button></div>`;
+}
+
+function avatarHtml(pid, size = 28) {
+  const img = S.room?.avatars?.[pid];
+  const nm = nameOf(pid) || '?';
+  const style = `width:${size}px;height:${size}px;border-radius:${Math.max(4, size / 7)}px;border:2px solid #000;flex:none;object-fit:cover`;
+  if (img) return `<img src="${img}" alt="" style="${style};display:block">`;
+  const cols = ['#FF6B6B', '#5EE6A8', '#4CC9F0', '#FFD23F'];
+  const c = cols[[...nm].reduce((a, ch) => a + ch.charCodeAt(0), 0) % 4];
+  return `<span aria-hidden="true" style="${style};background:${c};color:#0E0B1F;display:inline-flex;align-items:center;justify-content:center;font-family:var(--hd);font-size:${Math.round(size * 0.45)}px">${esc(nm.split(' ').map((w) => w[0]).join('').slice(0, 2))}</span>`;
+}
+const nameRow = (pid, size = 28) => `<span style="display:inline-flex;align-items:center;gap:8px;min-width:0">${avatarHtml(pid, size)}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(nameOf(pid))}</span></span>`;
+
+function shrinkUrl(url, size, q) {
+  return new Promise((res) => {
+    const im = new Image();
+    im.onload = () => {
+      const c = document.createElement('canvas'); c.width = size; c.height = size;
+      const sq = Math.min(im.width, im.height);
+      c.getContext('2d').drawImage(im, (im.width - sq) / 2, (im.height - sq) / 2, sq, sq, 0, 0, size, size);
+      res(c.toDataURL('image/jpeg', q));
+    };
+    im.onerror = () => res(null);
+    im.src = url;
+  });
+}
+function askProfile() {
+  PU.openSelfie({ need: 1, title: 'PROFILE PIC', sub: 'Your player pic for tonight. It shows next to your name, and when you get caught. Saved to the party album.',
+    onOk: async (f, photo) => {
+      const small = await shrinkUrl(photo, 160, 0.75);
+      if (small) await E.setAvatar(S.db, S.code, S.pid, small);
+      PU.savePhoto('profile', photo);
+      toast('Looking good!');
+    } });
 }
 
 function playerPanel(approved) {
@@ -291,7 +335,7 @@ function playerPanel(approved) {
   return `<div class="card">
       ${myTeam ? `<div class="role ${myTeam === 'red' ? 'seeker' : 'hider'}" style="padding:10px 14px"><div><p class="label" style="color:var(--bg)">YOUR TEAM</p><h1 style="font-size:24px">${E.TEAM_NAME[myTeam].toUpperCase()}</h1></div></div>` : ''}
       <div class="row between"><h2>WHO'S HERE</h2><p class="label mint">${playing.length} PLAYING</p></div>
-      <div class="grid2">${playing.map(([pid, p]) => `<div class="chip" style="cursor:default${pid === S.pid ? ';border-color:var(--gold)' : ''}">${esc(p.name)}${pid === room.host ? '<span class="tag">HOST</span>' : `<span class="dot ${teamDot(pid)}"></span>`}</div>`).join('')}</div>
+      <div class="grid2">${playing.map(([pid, p]) => `<div class="chip" style="cursor:default${pid === S.pid ? ';border-color:var(--gold)' : ''}">${nameRow(pid)}${pid === room.host ? '<span class="tag">HOST</span>' : `<span class="dot ${teamDot(pid)}"></span>`}</div>`).join('')}</div>
       ${sitting.length ? `<p class="muted">Sitting out: ${esc(sitting.map(([, p]) => p.name).join(', '))}</p>` : ''}
       ${room.teams ? `<p class="muted"><span class="dot red" style="display:inline-block"></span> Candy Cane &nbsp; <span class="dot" style="display:inline-block"></span> Mistletoe</p>` : ''}
     </div>
@@ -311,7 +355,7 @@ function scoreboardHtml(show) {
   if (!show || !rows.some((r) => r.pts > 0)) return '';
   const aw = E.awards(S.room);
   const ord = ['1ST', '2ND', '3RD', '4TH'];
-  return `<div class="card flat"><h2>HIGH SCORES</h2><div class="list">${rows.map((r, i) => `<div class="score ${i === 0 ? 'first' : ''}"><span class="n">${ord[i]}</span><span class="who">${esc(r.name.toUpperCase())}</span><span class="pts">${r.pts}</span></div>`).join('')}</div>
+  return `<div class="card flat"><h2>HIGH SCORES</h2><div class="list">${rows.map((r, i) => `<div class="score ${i === 0 ? 'first' : ''}"><span class="n">${ord[i]}</span>${avatarHtml(r.pid, 34)}<span class="who">${esc(r.name.toUpperCase())}</span><span class="pts">${r.pts}</span></div>`).join('')}</div>
     ${aw.length ? `<div class="grid2">${aw.map((a) => `<div class="award"><span class="label gold">${a.label}</span><b>${esc(a.name)}</b><span>${a.desc}</span></div>`).join('')}</div>` : ''}</div>`;
 }
 
@@ -383,6 +427,11 @@ function gameBanners(ph, st, free) {
   return out.join('');
 }
 
+function showFallen(pid, by) {
+  const nm = nameOf(pid);
+  FX.fallen({ name: esc(nm.toUpperCase()), by: by ? esc(nameOf(by)) : '', avatar: S.room?.avatars?.[pid] || null, initials: esc(nm.split(' ').map((w) => w[0]).join('').slice(0, 2)) });
+}
+
 function feed(n) {
   const items = Object.values(S.room.log || {}).sort((a, b) => b.t - a.t).slice(0, n);
   return items.map((i) => `<p>${esc(i.text)}</p>`).join('');
@@ -429,6 +478,8 @@ function renderModal(force) {
     if (key.startsWith('catch') && key !== S.modalKey) beep(3, 1100);
     if (key.startsWith('rescue') && key !== S.modalKey) beep(2, 990);
     if (em && key === em.key && key !== S.modalKey && em.onShow) em.onShow();
+    $modal.className = em && key === em.key && em.cls ? em.cls : '';
+    if (key.startsWith('catch') && key !== S.modalKey) FX.play('alarm');
     S.modalKey = key; $modal.innerHTML = html; $modal.hidden = false; updateClocks(); PU.updateCompass();
   }
 }
@@ -451,7 +502,7 @@ function closeModal() { S.userModal = null; renderModal(true); }
 
 function chooser(title, label, items, act) {
   openModal(act + Date.now(), `<div class="card"><p class="label cyan">${label}</p><h2>${title}</h2>
-    <div class="list">${items.length ? items.map(([pid, n]) => `<button class="chip" data-act="${act}" data-pid="${pid}">${esc(n)}</button>`).join('') : '<p class="muted">Nobody to pick right now.</p>'}</div>
+    <div class="list">${items.length ? items.map(([pid, n]) => `<button class="chip" data-act="${act}" data-pid="${pid}">${nameRow(pid, 32)}</button>`).join('') : '<p class="muted">Nobody to pick right now.</p>'}</div>
     <button class="link" data-act="close">Cancel</button></div>`);
 }
 
@@ -481,6 +532,7 @@ function moreMenu() {
     : `<button class="btn ghost sm" data-act="take-host">TAKE OVER AS HOST</button>`;
   openModal('more', `<div class="card"><p class="label cyan">MORE</p>${hostOpts}
     <button class="btn ghost sm" data-act="album">SELFIE ALBUM</button>
+    <button class="btn ghost sm" data-act="reprofile">RETAKE PROFILE PIC</button>
     <button class="btn ghost sm" data-act="howto">HOW TO PLAY</button>
     <button class="link" data-act="close">Close</button></div>`);
 }
@@ -557,6 +609,7 @@ document.addEventListener('click', async (ev) => {
           enterRoom(S.home.code, r.pid);
         }
         startLocation();
+        setTimeout(askProfile, 400);
         break;
       }
       case 'leave': await db.remove(`rooms/${code}/players/${S.pid}`).catch(() => {}); leaveRoom(); break;
@@ -607,10 +660,13 @@ document.addEventListener('click', async (ev) => {
       case 'poke-pick': {
         closeModal();
         const r = await P.pokeSeeker(db, code, S.pid, pid);
-        toast(r.ok ? `You poked Seeker ${el.dataset.n}: it's ${nameOf(pid)}!` : r.reason); break;
+        const nmx = nameOf(pid);
+        if (r.ok) toast('', `<span class="label cyan">POKE SENT</span><br>You poked Seeker ${esc(el.dataset.n)}: it's <b>${esc(nmx[0])}</b><span class="blurname">${esc(nmx.slice(1))}</span>!`); else toast(r.reason);
+        break;
       }
       case 'more': moreMenu(); break;
       case 'album': closeModal(); await openAlbum(code); break;
+      case 'reprofile': closeModal(); askProfile(); break;
       case 'close': closeModal(); break;
       case 'set-jail': if (!S.loc) { toast('Turn on location first'); break; } await E.setJail(db, code, { lat: S.loc.lat, lng: S.loc.lng }); closeModal(); toast('Jail moved to your spot'); break;
       case 'add-name': { const n = prompt('Name to add'); if (n && n.trim()) { await E.addRosterName(db, code, n.trim()); toast(`${n.trim()} can join now`); } closeModal(); break; }
@@ -691,7 +747,16 @@ async function setupTour() {
     esiake: off(85, -10), miles: off(-110, 15), massion: off(20, 120), tami: off(-60, -95) };
   const seekersIfMeSeeker = ['javi', 'jeran', 'esiake', 'miles', 'massion'];
   const seekersIfMeHider = ['jeran', 'michelle', 'esiake', 'miles', 'massion'];
-  let photos = null;
+  let photos = null, fakeAv = null;
+  function fakeAvatar(n, k) {
+    const c = document.createElement('canvas'); c.width = 96; c.height = 96;
+    const g = c.getContext('2d');
+    g.fillStyle = ['#FF6B6B', '#5EE6A8', '#4CC9F0', '#FFD23F', '#B892FF'][k % 5]; g.fillRect(0, 0, 96, 96);
+    g.fillStyle = ['#F2C9A0', '#C68A5E', '#8D5A3B', '#F5D5B5', '#A86B45'][k % 5]; g.beginPath(); g.arc(48, 52, 30, 0, 7); g.fill();
+    g.fillStyle = '#1B1B1B'; g.fillRect(36, 44, 6, 6); g.fillRect(54, 44, 6, 6); g.fillRect(38, 62, 20, 4);
+    g.fillStyle = '#2B1A10'; g.fillRect(18, 14, 60, 16);
+    return c.toDataURL('image/jpeg', 0.8);
+  }
 
   function room({ phase = 'seek', meRole = 'seeker', meStatus, host = 'jeran', perks = true, jailed = [], extra = {} } = {}) {
     const t = Date.now();
@@ -714,14 +779,16 @@ async function setupTour() {
       : phase === 'over' ? { n: 2, phase: 'over', seekTeam: 'red', winner: 'hiders', endReason: "time's up", endedAt: t, scored: true }
       : { n: 2, phase: 'seek', seekTeam: 'red', hideStart: t - 300000, seekStart: t - 180000, endsAt: t + 720000 };
     const log = { a: { t: t - 90000, text: 'Round 2: Team Candy Cane seeks' }, b: { t: t - 60000, text: 'SEEKERS GO!' }, c: { t: t - 20000, text: 'Jeran caught Alisson' } };
+    if (!fakeAv) fakeAv = Object.fromEntries(names.map((n, k) => [pid(n), fakeAvatar(n, k)]));
     return { createdAt: t, host, settings: { ...E.DEFAULTS, perks }, roster: Object.fromEntries(E.ROSTER.map((n) => [pid(n), n])),
-      players, teams, state, locs, scores, round, zone: JOINVILLE.zone, jail, log, ...extra };
+      players, teams, state, locs, scores, round, zone: JOINVILLE.zone, jail, log, avatars: fakeAv, ...extra };
   }
 
   const fx = (type, o = {}) => ({ k1: { type, by: 'javi', t: Date.now(), until: Date.now() + 25000, ...o } });
   const STEPS = [
     ['Join screen', async () => { S.code = null; S.pid = null; S.room = null; S.home = { step: 'code', code: '', roster: null, hosting: false, msg: '' }; }],
     ['Pick your name (others already in)', async () => { await enter(room({ phase: 'lobby', host: 'javi' })); S.code = null; S.home = { step: 'name', code, roster: S.room, hosting: false, msg: '' }; }],
+    ['Profile pic selfie', async () => { await enter(room({ phase: 'lobby', host: 'jeran' })); PU.openSelfie({ need: 1, title: 'PROFILE PIC', sub: 'Tour: tap SNAP to try it. Nothing is saved.', onOk: () => toast('Looking good!') }); }],
     ['Lobby (host view)', async () => { const r = room({ phase: 'lobby', host: 'javi' }); r.players.stacey = { name: 'Stacey', uid: 'bot', approved: false, playing: true }; r.scores = null; await enter(r); }],
     ['Waiting to be let in (player)', async () => { const r = room({ phase: 'lobby', host: 'jeran' }); r.players.javi.approved = false; r.scores = null; await enter(r); }],
     ['Lobby (player view)', async () => { const r = room({ phase: 'lobby', host: 'jeran' }); r.scores = null; await enter(r); }],
@@ -732,8 +799,11 @@ async function setupTour() {
     ['Seeking: seeker', async () => { await enter(room({ meRole: 'seeker', jailed: ['alisson'], extra: { perks: { javi: { held: 'compass', nextSpinAt: Date.now() + 74000 } } } })); }],
     ['Seeking: hider', async () => { await enter(room({ meRole: 'hider', jailed: ['alisson'] })); }],
     ['"Did Jeran tag you?"', async () => { await enter(room({ meRole: 'hider', extra: { catches: { javi: { seeker: 'jeran', t: Date.now() - 4000, status: 'pending' } } } })); }],
+    ['Caught! (everyone sees this)', async () => { await enter(room({ meRole: 'hider', jailed: ['alisson'] })); setTimeout(() => showFallen('alisson', 'jeran'), 300); }],
     ['In jail', async () => { await enter(room({ meRole: 'hider', meStatus: 'jail', jailed: ['alisson'] })); }],
     ['Poke a seeker (prisoner)', async () => { await enter(room({ meRole: 'hider', meStatus: 'jail', jailed: ['alisson'] })); pokeChooser(); }],
+    ['Poke sent (name blurred)', async () => { await enter(room({ meRole: 'hider', meStatus: 'jail', jailed: ['alisson'], extra: { pokes: { javi: Date.now() } } })); toast('', `<span class="label cyan">POKE SENT</span><br>You poked Seeker 3: it's <b>M</b><span class="blurname">iles</span>!`); S.toastT = Date.now() + 60000; }],
+    ['Poke: seeker might be coming', async () => { await enter(room({ meRole: 'hider', meStatus: 'jail', jailed: ['alisson'], extra: { pokes: { javi: Date.now() }, effects: { k1: { type: 'poke', by: 'javi', target: 'miles', t: Date.now(), until: Date.now() + 20000, ack: Date.now() } } } })); S.dismissed = {}; }],
     ['Got poked (seeker)', async () => { await enter(room({ meRole: 'seeker', jailed: ['alisson'], extra: { effects: { k1: { type: 'poke', by: 'alisson', target: 'javi', t: Date.now(), until: Date.now() + 20000 } } } })); S.dismissed = {}; }],
     ['"Did you free Alisson?" (rescuer)', async () => { await enter(room({ meRole: 'hider', jailed: ['alisson'], extra: { rescues: { alisson: { rescuer: 'javi', t: Date.now(), status: 'pending', claimedBy: 'prisoner' } } } })); }],
     ['Rescue popup', async () => { await enter(room({ meRole: 'hider', meStatus: 'jail', extra: { rescues: { javi: { rescuer: 'michelle', t: Date.now(), status: 'pending' } } } })); }],
@@ -747,12 +817,17 @@ async function setupTour() {
     ['Ghost Mode prompt', async () => { const t = Date.now(); await enter(room({ meRole: 'hider', extra: { perks: { javi: { held: 'ghost' } }, effects: { k1: { type: 'radar', by: 'jeran', t, revealAt: t + 5000, until: t + 7000 } } } })); }],
     ['Jingle Bells (on you)', async () => { await enter(room({ meRole: 'hider', extra: { effects: { k1: { type: 'jingle', by: 'jeran', target: 'javi', t: Date.now(), until: Date.now() + 8000 } } } })); }],
     ['Snowed In', async () => { await enter(room({ meRole: 'seeker', extra: { effects: fx('snowed', { until: Date.now() + 15000 }) } })); }],
+    ['Snowed In: caught moving', async () => { await enter(room({ meRole: 'seeker', extra: { effects: fx('snowed', { until: Date.now() + 15000 }) } })); S.cheatUntil = Date.now() + 15000; S.frozenAt = { k: 'k1', pos: S.loc }; }],
     ['Invisibility', async () => { await enter(room({ meRole: 'hider', extra: { effects: fx('invis', { until: Date.now() + 20000 }) } })); }],
     ['Hot & Cold', async () => { await enter(room({ meRole: 'seeker', extra: { effects: fx('hotcold', { until: Date.now() + 30000 }) } })); }],
     ['Seeker Sight', async () => { await enter(room({ meRole: 'hider', extra: { effects: fx('sight') } })); }],
+    ['Gas: live map', async () => { const t = Date.now(); await enter(room({ meRole: 'seeker', extra: { effects: { g: { type: 'gas', by: 'jeran', t, until: t + 60000 } } } })); }],
     ['Gas + Jammer (hider view)', async () => { const t = Date.now(); await enter(room({ meRole: 'hider', extra: { effects: { g: { type: 'gas', by: 'jeran', t, until: t + 60000 }, j: { type: 'jammer', by: 'esiake', t, until: t + 60000 } } } })); }],
     ['Recruiting', async () => { await enter(room({ meRole: 'seeker', jailed: ['alisson', 'tami'], extra: { jailLock: { by: 'javi', t: Date.now(), until: Date.now() + 60000 } } })); S.loc = { ...off(-5, 5), acc: 8, t: Date.now() }; }],
     ['Camping popup', async () => { await enter(room({ meRole: 'seeker', jailed: ['alisson'] })); S.campAsk = true; }],
+    ['Camping: what everyone sees', async () => { const t = Date.now(); await enter(room({ meRole: 'hider', extra: { effects: { k1: { type: 'campfreeze', by: 'jeran', t, until: t + 20000, shame: true } } } })); S.dismissed = {}; }],
+    ['Camping: the camper', async () => { const t = Date.now(); await enter(room({ meRole: 'seeker', extra: { effects: { k1: { type: 'campfreeze', by: 'javi', t, until: t + 20000, shame: true } } } })); }],
+    ['Ghost Mode worked (toast)', async () => { await enter(room({ meRole: 'hider' })); toast('Ghost Mode! You stayed hidden'); S.toastT = Date.now() + 60000; }],
     ['Emergency stop', async () => { await enter(room({ meRole: 'seeker' })); stopStep(0); }],
     ['Round over (host view)', async () => { await enter(room({ phase: 'over', host: 'javi' })); }],
     ['Round over (player view)', async () => { await enter(room({ phase: 'over', host: 'jeran' })); }],
@@ -778,7 +853,8 @@ async function setupTour() {
   }
   async function go(n) {
     i = (n + STEPS.length) % STEPS.length;
-    S.userModal = null; S.campAsk = false; S.campSince = null; S.album = null; S.dismissed = {}; S.hideCompass = 0; S.effSig = ''; S.modalKey = '';
+    S.userModal = null; S.campAsk = false; S.campSince = null; S.album = null; S.dismissed = {}; S.cheatUntil = 0; S.frozenAt = null; S.toast = '';
+    const fl = document.getElementById('fallen'); if (fl) fl.hidden = true; S.hideCompass = 0; S.effSig = ''; S.modalKey = '';
     S.seen = { tut: 1, flash: S.seen.flash !== false, ...Object.fromEntries(Object.entries(S.seen).filter(([k]) => k.startsWith('safe'))) };
     S.seen['safe' + code + 2] = 1;
     const L = document.getElementById('layer'); L.hidden = true; L.innerHTML = ''; L.classList.remove('ringlight');

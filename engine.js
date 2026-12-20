@@ -80,6 +80,7 @@ export async function transferHost(db, code, pid) {
   await log(db, code, `${await nameOf(db, code, pid)} is now the host`);
 }
 
+export async function setAvatar(db, code, pid, img) { await db.set(`${R(code)}/avatars/${pid}`, img); }
 export async function setJail(db, code, point) { await db.set(`${R(code)}/jail`, point); }
 export async function setSetting(db, code, key, val) { await db.set(`${R(code)}/settings/${key}`, val); }
 
@@ -337,10 +338,9 @@ export async function tick(db, code) {
   for (const [hider, c] of Object.entries(room.catches || {})) {
     if (c.status === 'pending' && now - c.t >= s.catchAutoSec * 1000) await answerCatch(db, code, hider, true, 'auto');
   }
+  // no answer on a rescue in 30 s = it counts (same as catches)
   for (const [p, r] of Object.entries(room.rescues || {})) {
-    if (r.status === 'pending' && now - r.t >= s.rescueExpireSec * 1000) {
-      await db.tx(`${R(code)}/rescues/${p}`, (cur) => (cur && cur.status === 'pending' ? { ...cur, status: 'expired' } : undefined));
-    }
+    if (r.status === 'pending' && now - r.t >= s.rescueExpireSec * 1000) await answerRescue(db, code, p, true);
   }
   const fresh = await db.get(`${R(code)}/round`);
   if (effectivePhase(fresh, now) === 'seek' && now >= fresh.endsAt) {

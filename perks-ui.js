@@ -1,7 +1,8 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=8';
-import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=8';
+import * as P from './perks.js?v=9';
+import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=9';
+import * as FX from './fx.js?v=9';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -54,7 +55,9 @@ export function perkCard(st, ph) {
   // recruit controls
   if (ph === 'seek' && st.status === 'seeker') {
     if (lock && lock.by === S.pid) {
-      out += `<button class="btn cyan" data-act="recruit-selfie">TAKE RECRUIT SELFIE · <span data-clock="until:${lock.until}"></span></button>
+      // recruiting has its own selfie: it never spins the wheel or touches your perk, so the perk box steps aside
+      return out + `<button class="btn cyan" data-act="recruit-selfie">TAKE RECRUIT SELFIE · <span data-clock="until:${lock.until}"></span></button>
+        <p class="muted" style="text-align:center">This selfie only recruits. It doesn't spin or use your perk.</p>
         <button class="link" data-act="recruit-cancel">Cancel recruiting</button>`;
     } else if (jailedN && !lock) {
       const jail = room.jail || JOINVILLE.jail;
@@ -91,7 +94,7 @@ export function effectBanners(st) {
   for (const [k, e] of P.activeEffects(room, now)) {
     switch (e.type) {
       case 'jammer': if (st.role === 'hider') out.push(`<div class="banner red">PERKS JAMMED ${until(e.until)}</div>`); break;
-      case 'gas': out.push(`<div class="banner red pulse">GAS! ZONE SHRINKING ${until(e.until)}</div>`); break;
+      case 'gas': out.push(FX.gasMapHtml(room.zone || JOINVILLE.zone, e.until)); break;
       case 'snowed': if (e.by !== me && st.role === 'hider') out.push(`<div class="banner cyan">A seeker is Snowed In! ${until(e.until)}</div>`); break;
       case 'campfreeze':
         if (e.by !== me && st.status === 'free' && (st.freeSince || 0) >= e.t - 1000) out.push(`<div class="banner gold pulse">YOU'RE FREE! RUN! ${until(e.until)}</div>`);
@@ -99,11 +102,9 @@ export function effectBanners(st) {
         break;
       case 'jingle': if (e.target !== me && st.role === 'seeker') out.push(`<div class="banner gold">JINGLE BELLS! Listen for HO HO HO</div>`); break;
       case 'radar':
-        if (st.status === 'free' && now >= e.revealAt && !e.ghosted?.[me]) out.push(`<div class="banner red">Your spot was revealed to a seeker!</div>`);
         if (st.role === 'seeker' && now >= e.revealAt && e.ghosted && Object.keys(e.ghosted).length) out.push(`<div class="banner cyan">Someone used Ghost Mode</div>`);
         if (st.role === 'hider' && now < e.revealAt && !(room.perks?.[me]?.held === 'ghost')) out.push(`<div class="banner red">A seeker is scanning with Radar!</div>`);
         break;
-      case 'exposed': if (e.by === me) out.push(`<div class="banner red">You're EXPOSED! Seekers can see you</div>`); break;
       case 'invis':
         if (e.by === me) out.push(`<div class="card" style="border-color:var(--cyan);text-align:center;gap:8px"><p class="label cyan">${e.frozenAt ? 'FROZEN: A SEEKER IS CLOSE' : 'INVISIBLE'}</p>
           <p class="timer" style="font-size:40px" data-clock="until:${e.until}">0:20</p><button class="btn coral sm" data-act="invis-caught">SEEKER CAUGHT ME</button></div>`);
@@ -139,16 +140,31 @@ export function effectModal(st) {
       <button class="btn coral" data-act="ghost" data-key="${r[0]}">USE GHOST MODE</button></div>` };
   }
   const ordered = [...effs.filter(([, e]) => ['jingle', 'snowed', 'campfreeze'].includes(e.type)), ...effs.filter(([, e]) => !['jingle', 'snowed', 'campfreeze'].includes(e.type))];
+  const nm = (p) => C.esc(C.nameOf(p));
   for (const [k, e] of ordered) {
+    if (e.type === 'poke' && e.by === me && e.ack && !S.dismissed?.['ack' + k]) return { key: 'pokeack' + k, onShow: () => FX.play('ding'),
+      html: `<div class="card" style="text-align:center;border-color:var(--cyan)"><p class="label cyan">POKE UPDATE</p><p class="big" style="font-size:28px">A SEEKER MIGHT BE ON THE WAY...</p>
+        <p class="soft">We're not sure. Look alive.</p><button class="btn cyan" data-act="poke-ok" data-key="ack${k}">GOT IT</button></div>` };
+    if ((e.type === 'snowed' || e.type === 'campfreeze') && e.by === me && S.cheatUntil > now) return { key: 'cheat' + k, cls: 'red', onShow: () => FX.play('alarm'),
+      html: `<div class="card redcard" style="text-align:center"><p class="label">MOVEMENT DETECTED</p><p class="big" style="font-size:44px">CHEATER!</p>
+        <p class="soft">Your phone moved while you're frozen. STAY STILL.</p><p class="timer" data-clock="until:${e.until}">0:15</p></div>` };
+    if (e.type === 'campfreeze' && e.shame && e.by !== me && !S.dismissed?.['shame' + k]) return { key: 'shame' + k, cls: 'red', onShow: () => FX.play('alarm'),
+      html: `<div class="card redcard" style="text-align:center"><p class="label">ALERT · ALERT · ALERT</p><div style="align-self:center">${C.av(e.by, 120)}</div>
+        <p class="big" style="font-size:30px">${nm(e.by).toUpperCase()} IS BEING A LITTLE BITCH</p>
+        <p class="soft">They camped the jail and refused to leave. Everyone in jail is free. They're frozen for 20 seconds.</p>
+        <button class="btn" data-act="poke-ok" data-key="shame${k}">LMAO OK</button></div>` };
+    if (e.type === 'radar' && st.status === 'free' && now >= e.revealAt && !e.ghosted?.[me]) return revealed(k, e, 'YOU\'VE BEEN REVEALED', 'A seeker used Radar. They can see your spot right now. MOVE!');
+    if (e.type === 'exposed' && e.by === me) return revealed(k, e, 'YOU GOT EXPOSED', 'Backfire! The seekers can see your spot. MOVE!');
     if (e.type === 'poke' && e.target === me && !S.dismissed?.[k]) return { key: 'poke' + k, onShow: () => C.beep(3, 1200),
       html: `<div class="card" style="text-align:center;border-color:var(--gold)"><p class="label gold">TAP TAP</p><p class="big" style="font-size:40px;color:var(--gold)">POKE!</p>
         <p class="soft">Someone in jail tapped you on the shoulder. They want to negotiate. Head to jail?</p>
-        <button class="btn" data-act="poke-ok" data-key="${k}">ON MY WAY</button><button class="link" data-act="poke-ok" data-key="${k}">Ignore</button></div>` };
-    if (e.type === 'jingle' && e.target === me) return { key: 'jingle' + k, flash: true, onShow: () => jingleSound(),
+        <button class="btn" data-act="poke-ok" data-key="${k}" data-ack="1">ON MY WAY</button><button class="link" data-act="poke-ok" data-key="${k}">Ignore</button></div>` };
+    if (e.type === 'jingle' && e.target === me) return { key: 'jingle' + k, flash: true, onShow: () => { FX.play('jingle'); if (navigator.vibrate) navigator.vibrate([300, 100, 300, 100, 600]); },
       html: `<div class="card flash" style="text-align:center"><p class="big" style="font-size:44px">HO HO HO!</p><p class="soft">A seeker rang Jingle Bells on you. Your phone is making noise!</p></div>` };
     if ((e.type === 'snowed' || e.type === 'campfreeze') && e.by === me) return { key: 'frozen' + k,
       html: `<div class="card" style="text-align:center;border-color:var(--cyan)"><p class="label cyan">${e.type === 'snowed' ? 'BACKFIRE' : 'CAUGHT CAMPING'}</p><p class="big">${e.type === 'snowed' ? 'SNOWED IN' : 'FROZEN'}</p>
-        <p class="soft">Don't move until the timer ends.</p><p class="timer" data-clock="until:${e.until}">0:15</p></div>` };
+        ${e.shame ? '<div class="banner red" style="justify-content:center">EVERYONE KNOWS YOU\'RE BEING A LITTLE BITCH</div>' : ''}
+        <p class="soft">Don't move until the timer ends. Your phone is watching.</p><p class="timer" data-clock="until:${e.until}">0:15</p></div>` };
     if (e.type === 'radar' && e.by === me) {
       if (now < e.revealAt) return { key: 'scan' + k, html: `<div class="card" style="text-align:center"><p class="label cyan">RADAR</p><p class="big">SCANNING...</p><p class="count" data-clock="until:${e.revealAt}">5</p></div>` };
       const pts = dots((st2, pid) => st2.status === 'free' && !e.ghosted?.[pid]);
@@ -162,6 +178,16 @@ export function effectModal(st) {
     <p class="big" style="font-size:26px">SEEKER, DON'T CAMP THE JAIL</p>
     <button class="btn mint" data-act="camp-ok">ALL GOOD, I'M NOT CAMPING</button><button class="btn coral" data-act="camp-red">NAH, I'M DOING MY OWN THING</button></div>` };
   return null;
+}
+
+function revealed(k, e, title, sub) {
+  const S = C.S;
+  S.catFor = S.catFor || {};
+  if (S.catFor[k] == null) { S.catFor[k] = (S.seen.catN || 0) % 3; S.seen.catN = (S.seen.catN || 0) + 1; try { localStorage.setItem('mh-seen', JSON.stringify(S.seen)); } catch (x) {} }
+  return { key: 'revealed' + k, cls: 'red', onShow: () => FX.play('alarm'),
+    html: `<div class="card redcard" style="text-align:center"><p class="label">ALERT</p><p class="big" style="font-size:36px">${title}</p>
+      <div style="align-self:center">${FX.catSvg(S.catFor[k], 190)}</div><p class="label">${FX.CATS[S.catFor[k]].name} IS DISAPPOINTED IN YOU</p>
+      <p class="soft">${sub}</p><p class="timer" style="font-size:36px" data-clock="until:${e.until}"></p></div>` };
 }
 
 function dots(filter) {
@@ -202,7 +228,8 @@ function compassHtml(e) {
       <span style="position:absolute;width:16px;height:16px;background:#FF6B6B;border:3px solid #000;border-radius:4px"></span></div>
     <div class="grid2"><div class="stat"><span class="label">CLOSEST HIDER</span><b style="color:var(--mint)" data-compass-dist>--</b></div>
       <div class="stat"><span class="label">PERK ENDS IN</span><b style="color:var(--gold);font-family:var(--px);font-size:22px" data-clock="until:${e.until}"></b></div></div>
-    <p class="muted" data-compass-tip>Hold your phone flat.</p><button class="link" data-act="compass-hide">Hide</button></div>`;
+    <p class="muted" data-compass-tip>Hold your phone flat.</p>
+    ${C.S.heading == null ? '<button class="btn cyan sm" data-act="compass-live">TURN ON LIVE COMPASS</button>' : ''}<button class="link" data-act="compass-hide">Hide</button></div>`;
 }
 
 export function updateCompass() {
@@ -225,6 +252,7 @@ export function startHeading() {
   const on = (ev) => {
     if (ev.webkitCompassHeading != null) S.heading = ev.webkitCompassHeading;
     else if (ev.absolute && ev.alpha != null) S.heading = 360 - ev.alpha;
+    updateCompass();
   };
   try {
     if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
@@ -257,6 +285,15 @@ let lastHold = 0;
 export function perkLoop(st) {
   const S = C.S, room = S.room, now = C.now();
   if (!room || C.phase() !== 'seek' || !st) { S.campSince = null; return; }
+  // frozen (Snowed In / camping): if the phone walks away, that's cheating
+  const fr = P.activeEffects(room, now).find(([, e]) => (e.type === 'snowed' || e.type === 'campfreeze') && e.by === S.pid);
+  if (fr && S.loc && Date.now() - S.locT < 10000) {
+    if (!S.frozenAt || S.frozenAt.k !== fr[0]) S.frozenAt = { k: fr[0], pos: { ...S.loc } };
+    else if (distM(S.loc, S.frozenAt.pos) > Math.max(12, (S.loc.acc || 10) * 1.5)) {
+      if (!(S.cheatUntil > now)) { S.cheatUntil = fr[1].until; if (navigator.vibrate) navigator.vibrate([500, 100, 500]); }
+    }
+  }
+  if (!fr) S.frozenAt = null;
   // invisibility: freeze at 1 s while a seeker is within 15 m
   const inv = P.activeEffects(room, now, 'invis').find(([, e]) => e.by === S.pid);
   if (inv && Date.now() - lastHold > 900) {
@@ -406,7 +443,11 @@ export async function perkAction(act, el) {
     }
     case 'ghost': { const ok = await P.ghostDodge(db, code, S.pid, el.dataset.key); C.toast(ok ? 'Ghost Mode! You stayed hidden' : 'Too late!'); return true; }
     case 'compass-hide': S.hideCompass = C.now(); return true;
-    case 'poke-ok': S.dismissed = { ...(S.dismissed || {}), [el.dataset.key]: 1 }; return true;
+    case 'compass-live': startHeading(); C.toast('Allow motion if your phone asks, then turn in a circle'); S.modalKey = ''; return true;
+    case 'poke-ok':
+      S.dismissed = { ...(S.dismissed || {}), [el.dataset.key]: 1 };
+      if (el.dataset.ack) await P.pokeAck(db, code, el.dataset.key);
+      return true;
     case 'invis-caught': {
       const seekers = Object.entries(S.room.state).filter(([, v]) => v.status === 'seeker').map(([p]) => [p, C.nameOf(p)]);
       C.chooser('WHO CAUGHT YOU?', 'HONOR SYSTEM', seekers, 'invis-caught-pick');
