@@ -328,6 +328,19 @@ export async function emergencyStop(db, code, pid) {
 }
 
 // ---------- referee loop (runs on the host phone every second) ----------
+// Backup referee: other phones run tick only when something is overdue (host phone asleep).
+// Everything tick does is guarded by transactions, so two phones running it can't double up.
+export function overdue(room, now, graceMs = 4000) {
+  if (!room) return false;
+  const s = room.settings || DEFAULTS;
+  const ph = effectivePhase(room.round, now);
+  if (room.round?.phase === 'hide' && ph === 'seek' && now - room.round.seekStart > graceMs) return true;
+  const cAuto = (s.fast ? 10 : s.catchAutoSec) * 1000, rAuto = (s.fast ? 10 : s.rescueExpireSec) * 1000;
+  if (Object.values(room.catches || {}).some((c) => c.status === 'pending' && now - c.t >= cAuto + graceMs)) return true;
+  if (Object.values(room.rescues || {}).some((r) => r.status === 'pending' && now - r.t >= rAuto + graceMs)) return true;
+  if (ph === 'seek' && room.round?.endsAt && now >= room.round.endsAt + graceMs) return true;
+  return false;
+}
 export async function tick(db, code) {
   const room = await db.get(R(code));
   if (!room) return;
@@ -335,8 +348,8 @@ export async function tick(db, code) {
   const s = room.settings || DEFAULTS;
   const ph = effectivePhase(room.round, now);
   if (room.round?.phase === 'hide' && ph === 'seek') {
-    await db.tx(`${R(code)}/round/phase`, (cur) => (cur === 'hide' ? 'seek' : undefined));
-    await log(db, code, 'SEEKERS GO!');
+    const go = await db.tx(`${R(code)}/round/phase`, (cur) => (cur === 'hide' ? 'seek' : undefined));
+    if (go.committed) await log(db, code, 'SEEKERS GO!');
   }
   for (const [hider, c] of Object.entries(room.catches || {})) {
     if (c.status === 'pending' && now - c.t >= (s.fast ? 10 : s.catchAutoSec) * 1000) await answerCatch(db, code, hider, true, 'auto');

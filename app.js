@@ -1,11 +1,11 @@
-import { firebaseDB, memoryDB } from './db.js?v=22';
-import * as E from './engine.js?v=22';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=22';
-import * as P from './perks.js?v=22';
-import * as PU from './perks-ui.js?v=22';
-import * as FX from './fx.js?v=22';
-import { openZoneEditor, savedZone } from './zone-edit.js?v=22';
-import { firebaseConfig } from './firebase-config.js?v=22';
+import { firebaseDB, memoryDB } from './db.js?v=23';
+import * as E from './engine.js?v=23';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=23';
+import * as P from './perks.js?v=23';
+import * as PU from './perks-ui.js?v=23';
+import * as FX from './fx.js?v=23';
+import { openZoneEditor, savedZone } from './zone-edit.js?v=23';
+import { firebaseConfig } from './firebase-config.js?v=23';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -53,7 +53,7 @@ function toast(msg, html) { S.toast = msg || (html ? ' ' : ''); S.toastHtml = ht
 // ---------- start ----------
 async function init() {
   if (params.has('story')) {
-    const m = await import('./story.js?v=22');
+    const m = await import('./story.js?v=23');
     m.runStory({ esc, ROSTER: E.ROSTER, shrinkUrl, toast: (t) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); } });
     return;
   }
@@ -112,6 +112,11 @@ function onRoom() {
   if (!me()) return leaveRoom('The host removed you from the game.');
   if (isHost() && !S.tickTimer) S.tickTimer = setInterval(() => E.tick(S.db, S.code).catch(() => {}), 1000);
   if (!isHost() && S.tickTimer) { clearInterval(S.tickTimer); S.tickTimer = null; }
+  if (!S.backupTimer) S.backupTimer = setInterval(() => {
+    if (!S.room || !S.code || isHost() || S.backupBusy) return;
+    if (!E.overdue(S.room, now())) return;
+    S.backupBusy = true; E.tick(S.db, S.code).catch(() => {}).finally(() => { S.backupBusy = false; });
+  }, 2000);
 }
 
 function loop() {
