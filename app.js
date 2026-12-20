@@ -1,9 +1,9 @@
-import { firebaseDB, memoryDB } from './db.js?v=4';
-import * as E from './engine.js?v=4';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=4';
-import * as P from './perks.js?v=4';
-import * as PU from './perks-ui.js?v=4';
-import { firebaseConfig } from './firebase-config.js?v=4';
+import { firebaseDB, memoryDB } from './db.js?v=5';
+import * as E from './engine.js?v=5';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=5';
+import * as P from './perks.js?v=5';
+import * as PU from './perks-ui.js?v=5';
+import { firebaseConfig } from './firebase-config.js?v=5';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -592,7 +592,7 @@ document.addEventListener('keydown', (ev) => {
 // ---------- demo mode: fake players so the screens can be tried on one phone ----------
 async function setupDemo() {
   const db = S.db, code = 'DEMO';
-  await E.createRoom(db, code, { hostName: 'Javi', uid: S.uid, zone: JOINVILLE.zone, jail: JOINVILLE.jail, settings: { hideSec: 60, seekSec: 600 } });
+  await E.createRoom(db, code, { hostName: 'Javi', uid: S.uid, zone: JOINVILLE.zone, jail: JOINVILLE.jail, settings: { hideSec: 60, seekSec: 600, perks: true } });
   for (const n of E.ROSTER.slice(1, 10)) { await E.requestJoin(db, code, n, 'bot-' + n); await E.approve(db, code, E.pidOf(n), true); }
   await E.requestJoin(db, code, 'Stacey', 'bot-Stacey');
   S.home.code = code;

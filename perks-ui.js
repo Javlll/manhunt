@@ -1,7 +1,7 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=4';
-import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=4';
+import * as P from './perks.js?v=5';
+import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=5';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -61,6 +61,9 @@ export function perkCard(st, ph) {
       const far = S.loc && !nearJail(S.loc, jail, S.loc.acc) && distM(S.loc, jail) > 40;
       out += `<button class="btn ghost sm" data-act="recruit-start" ${far ? 'disabled' : ''}>${far ? 'GO TO JAIL TO RECRUIT' : `START RECRUITING (${jailedN} IN JAIL)`}</button>`;
     }
+  }
+  if (room.settings?.perks && ph === 'hide' && ['seeker', 'free'].includes(st.status)) {
+    return out + `<div class="card dash"><p class="label cyan">PERKS ON THIS ROUND</p><button class="btn ghost sm" disabled>PERKS UNLOCK IN <span data-clock="until:${room.round.seekStart}"></span></button></div>`;
   }
   if (!room.settings?.perks || ph !== 'seek' || !['seeker', 'free'].includes(st.status)) return out;
   const p = room.perks?.[S.pid] || {};
@@ -302,25 +305,42 @@ export async function savePhoto(kind, photo, extra = {}) {
 
 export function openSelfie({ need, title, sub, onOk }) {
   const L = $layer();
+  const S = C.S;
+  if (S.seen.flash === undefined) S.seen.flash = true;
   L.hidden = false;
-  L.innerHTML = `<div class="card" style="text-align:center"><p class="label cyan">${title}</p><p class="soft">${sub}</p>
+  L.innerHTML = `<div class="card selfie" style="text-align:center"><p class="label cyan">${title}</p><p class="soft">${sub}</p>
     <video playsinline muted autoplay style="width:100%;border-radius:10px;border:3px solid var(--line);transform:scaleX(-1);background:#000;aspect-ratio:3/4;object-fit:cover"></video>
     <canvas hidden></canvas><p class="label gold" data-selfie-msg>STARTING CAMERA...</p>
-    <button class="btn" data-sel="snap" disabled>SNAP</button><button class="link" data-sel="cancel">Cancel</button></div>`;
+    <button class="btn" data-sel="snap" disabled>SNAP</button>
+    <div class="row"><button class="link" style="flex:1" data-sel="flash"></button><button class="link" style="flex:1" data-sel="cancel">Cancel</button></div></div>
+    <div data-whiteout hidden style="position:fixed;inset:0;background:#fff;z-index:40"></div>`;
   const video = L.querySelector('video'), canvas = L.querySelector('canvas'), msg = L.querySelector('[data-selfie-msg]'), snap = L.querySelector('[data-sel="snap"]');
+  const whiteout = L.querySelector('[data-whiteout]'), flashBtn = L.querySelector('[data-sel="flash"]');
+  const paintFlash = () => {
+    L.classList.toggle('ringlight', !!S.seen.flash);
+    flashBtn.textContent = S.seen.flash ? 'Flash: ON' : 'Flash: OFF';
+  };
+  paintFlash();
   let stream = null, detector = null, detectorFailed = false;
-  const close = () => { stream?.getTracks().forEach((t) => t.stop()); L.hidden = true; L.innerHTML = ''; };
+  const close = () => { stream?.getTracks().forEach((t) => t.stop()); L.hidden = true; L.innerHTML = ''; L.classList.remove('ringlight'); };
   const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), 9000));
   Promise.race([loadDetector(), timeout]).then((d) => { detector = d; }).catch(() => { detectorFailed = true; });
   navigator.mediaDevices?.getUserMedia({ video: { facingMode: 'user', width: { ideal: 720 } }, audio: false })
-    .then((s) => { stream = s; video.srcObject = s; snap.disabled = false; msg.textContent = need > 1 ? `GET ${need} FACES IN THE SHOT` : 'SHOW YOUR FACE'; })
+    .then((s) => { stream = s; video.srcObject = s; snap.disabled = false; msg.textContent = (need > 1 ? `GET ${need} FACES IN THE SHOT` : 'SHOW YOUR FACE') + (S.seen.flash ? ' · TURN YOUR BRIGHTNESS UP' : ''); })
     .catch(() => { msg.textContent = 'CAMERA BLOCKED. ALLOW CAMERA FOR THIS SITE IN SETTINGS.'; });
   L.onclick = async (ev) => {
     const b = ev.target.closest('[data-sel]'); if (!b) return;
     if (b.dataset.sel === 'cancel') return close();
+    if (b.dataset.sel === 'flash') { S.seen.flash = !S.seen.flash; localStorage.setItem('mh-seen', JSON.stringify(S.seen)); paintFlash(); return; }
     if (b.dataset.sel === 'snap') {
+      if (S.seen.flash) {
+        // front flash: full white screen lights the faces, wait for the camera to adjust, then grab the frame
+        whiteout.hidden = false;
+        await new Promise((r) => setTimeout(r, 450));
+      }
       canvas.width = video.videoWidth; canvas.height = video.videoHeight;
       canvas.getContext('2d').drawImage(video, 0, 0);
+      whiteout.hidden = true;
       if (!detector && !detectorFailed) { msg.textContent = 'LOADING FACE CHECK... TAP SNAP AGAIN'; return; }
       let faces = need;
       if (detector) { try { faces = detector.detect(canvas).detections.length; } catch (e) { faces = need; } }

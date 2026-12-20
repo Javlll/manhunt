@@ -81,3 +81,9 @@ select.field{appearance:none;-webkit-appearance:none;color:var(--text);margin-to
 .flash{animation:flash .25s steps(2) infinite}
 @keyframes flash{0%{background:#FFD23F;color:#0E0B1F}100%{background:#FF6B6B;color:#0E0B1F}}
 @media (prefers-reduced-motion:reduce){.flash{animation:none;background:#FFD23F;color:#0E0B1F}}
+/* front flash: white ring light around the camera */
+#layer.ringlight{background:#fff}
+#layer.ringlight .card.selfie{background:#fff;border-color:#fff;box-shadow:none;color:#0E0B1F}
+#layer.ringlight .card.selfie .soft{color:#0E0B1F}
+#layer.ringlight .card.selfie .label{color:#0E0B1F}
+#layer.ringlight .card.selfie .link{color:#0E0B1F;border-color:#0E0B1F}
