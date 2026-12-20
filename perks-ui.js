@@ -1,8 +1,8 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=25';
-import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=25';
-import * as FX from './fx.js?v=25';
+import * as P from './perks.js?v=26';
+import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=26';
+import * as FX from './fx.js?v=26';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -78,7 +78,7 @@ export function perkCard(st, ph) {
   const held = p.held;
   const heldHtml = held
     ? `<div class="row between"><div><p class="label cyan">YOUR PERK</p><p style="margin:4px 0 0;font-family:var(--hd);font-size:20px">${P.PERK[held].name}</p></div>
-       ${held === 'ghost' ? '<span class="tag">READY</span>' : '<button class="btn cyan sm" style="width:auto" data-act="perk-use">USE</button>'}</div>`
+       ${held === 'ghost' || held === 'clone' ? '<span class="tag">READY</span>' : '<button class="btn cyan sm" style="width:auto" data-act="perk-use">USE</button>'}</div>`
     : `<p class="label cyan">NO PERK HELD</p>`;
   const spinLabel = 'SELFIE · SPIN';
   let spinBtn;
@@ -99,13 +99,15 @@ export function effectBanners(st) {
     if (S.minimized?.[k]) {
       if (e.type === 'radar' && st.status === 'free' && now >= e.revealAt && !e.ghosted?.[me]) out.push(revealedMini(k, e, "YOU'VE BEEN REVEALED"));
       if (e.type === 'exposed' && e.by === me) out.push(revealedMini(k, e, 'YOU GOT EXPOSED'));
-      if (e.type === 'radar' && e.by === me && now >= e.revealAt) out.push(`<div class="minimap">${radarHtml('RADAR: ALL HIDERS', dots((s2, pid) => s2.status === 'free' && !e.ghosted?.[pid]), 'var(--mint)', e.until, false, true)}</div>`);
+      if (e.type === 'radar' && e.by === me && now >= e.revealAt) out.push(`<div class="minimap">${radarHtml('RADAR: ALL HIDERS', radarPts(e), 'var(--mint)', e.until, false, true)}</div>`);
       if (e.type === 'sight' && e.by === me) out.push(`<div class="minimap">${radarHtml('SEEKER SIGHT', dots(isSeeker), 'var(--coral)', e.until, false, true)}</div>`);
       if (e.type === 'exposed' && st.role === 'seeker') out.push(`<div class="minimap">${radarHtml('A HIDER GOT EXPOSED', dots((s2, pid) => pid === e.by), 'var(--mint)', e.until, false, true)}</div>`);
     }
     switch (e.type) {
       case 'jammer': if (st.role === 'hider') out.push(`<div class="banner red">PERKS JAMMED ${until(e.until)}</div>`); break;
-      case 'gas': out.push(FX.gasMapHtml(room.zone || JOINVILLE.zone, e.until, (now - e.t) / 1000)); break;
+      case 'leftzone': if (st.role === 'seeker' && e.by !== me) out.push(`<div class="banner red pulse">${C.esc(C.nameOf(e.by))} LEFT THE ZONE! Their spot shows up if they're not back in 30 s</div>`); break;
+      case 'outzone': if (st.role === 'seeker' && e.by !== me) out.push(`<div class="minimap">${radarHtml(`${C.esc(C.nameOf(e.by).toUpperCase())} IS OUT OF THE ZONE`, dots((s2, pid) => pid === e.by), 'var(--mint)', e.until, false, true)}</div>`); break;
+      case 'gas': out.push(FX.gasMapHtml(room.zone || JOINVILLE.zone, e.until, (now - e.t) / 1000, 0.75, { jail: room.jail || JOINVILLE.jail })); break;
       case 'snowed': if (e.by !== me && st.role === 'hider') out.push(`<div class="banner cyan">A seeker is Snowed In! ${until(e.until)}</div>`); break;
       case 'campfreeze':
         if (e.by !== me && st.status === 'free' && (st.freeSince || 0) >= e.t - 1000) out.push(`<div class="banner gold pulse">YOU'RE FREE! RUN! ${until(e.until)}</div>`);
@@ -114,14 +116,19 @@ export function effectBanners(st) {
       case 'jingle': if (e.target !== me && st.role === 'seeker') out.push(`<div class="banner gold">JINGLE BELLS! Listen for HO HO HO</div>`); break;
       case 'radar':
         if (st.role === 'seeker' && now >= e.revealAt && e.ghosted && Object.keys(e.ghosted).length) out.push(`<div class="banner cyan">Someone used Ghost Mode</div>`);
-        if (st.role === 'hider' && now < e.revealAt && !(room.perks?.[me]?.held === 'ghost')) out.push(`<div class="banner red">A seeker is scanning with Radar!</div>`);
+        if (st.role === 'hider' && st.status === 'free' && room.perks?.[me]?.held === 'clone' && now < e.until && (now < e.revealAt || S.cloneOpen === k)) {
+          out.push(`<div class="card" style="border-color:var(--cyan);text-align:center;gap:8px"><p class="label cyan">RADAR SCAN! CLONE READY (BETA)</p>
+            <p class="soft" style="margin:0">Drop a fake dot near you with anyone's name.</p>
+            <button class="btn cyan" data-act="clone-open" data-key="${k}">${S.cloneOpen === k ? 'FINISH PLACING CLONE' : 'PLACE A CLONE'}</button>
+            <p class="label">${now < e.revealAt ? 'TAP IN' : 'SCAN ENDS IN'} <span data-clock="until:${now < e.revealAt ? e.revealAt : e.until}"></span></p></div>`);
+        } else if (st.role === 'hider' && now < e.revealAt && !(room.perks?.[me]?.held === 'ghost')) out.push(`<div class="banner red">A seeker is scanning with Radar!</div>`);
         break;
       case 'invis':
         if (e.by === me) out.push(`<div class="card" style="border-color:var(--cyan);text-align:center;gap:8px"><p class="label cyan">${e.frozenAt ? 'FROZEN: A SEEKER IS CLOSE' : 'INVISIBLE'}</p>
           <p class="timer" style="font-size:40px" data-clock="until:${e.until}">0:20</p><button class="btn coral sm" data-act="invis-caught">SEEKER CAUGHT ME</button></div>`);
         break;
       case 'hotfeet':
-        if (e.by === me) out.push(FX.hotFeetMapHtml(room.zone || JOINVILLE.zone, e, now, HOTFEET_BIG));
+        if (e.by === me) out.push(FX.hotFeetMapHtml(room.zone || JOINVILLE.zone, e, now, HOTFEET_BIG, { jail: room.jail || JOINVILLE.jail }));
         break;
       case 'closest':
         if (e.by === me) { const n = nearest(isSeeker); out.push(`<div class="banner cyan">Closest seeker: ${n ? '~' + Math.round(n.d) + ' m' : 'no signal'}</div>`); }
@@ -179,7 +186,7 @@ export function effectModal(st) {
         <p class="soft">Don't move until the timer ends. Your phone is watching.</p><p class="timer" data-clock="until:${e.until}">0:15</p></div>` };
     if (e.type === 'radar' && e.by === me) {
       if (now < e.revealAt) return { key: 'scan' + k, html: `<div class="card" style="text-align:center"><p class="label cyan">RADAR</p><p class="big">SCANNING...</p><p class="count" data-clock="until:${e.revealAt}">5</p></div>` };
-      const pts = dots((st2, pid) => st2.status === 'free' && !e.ghosted?.[pid]);
+      const pts = radarPts(e);
       return { key: 'radar' + k + pts.sig, min: k, html: radarHtml('RADAR: ALL HIDERS', pts, 'var(--mint)', e.until, true) };
     }
     if (e.type === 'sight' && e.by === me) { const pts = dots(isSeeker); return { key: 'sight' + k + pts.sig, min: k, html: radarHtml('SEEKER SIGHT', pts, 'var(--coral)', e.until, true) }; }
@@ -219,6 +226,67 @@ function dots(filter) {
     list.push({ pid, name: C.nameOf(pid), l });
   }
   return { list, sig: list.map((d) => d.pid + Math.round(d.l.lat * 1e5) + Math.round(d.l.lng * 1e5)).join('') };
+}
+
+// radar shows every free hider (minus Ghost Mode) plus any clones dropped during this scan
+function radarPts(e) {
+  const pts = dots((st2, pid) => st2.status === 'free' && !e.ghosted?.[pid]);
+  for (const [owner, c] of Object.entries(e.clones || {})) {
+    pts.list.push({ pid: 'clone-' + owner, name: C.nameOf(c.as), l: { lat: c.lat, lng: c.lng, t: C.now() } });
+    pts.sig += 'c' + owner;
+  }
+  return pts;
+}
+
+// ---------- Clone placer: zoomable satellite map in the overlay, with a way back to the game ----------
+async function openClonePlacer(key) {
+  const S = C.S, L0 = document.getElementById('layer');
+  S.cloneOpen = key;
+  const room = S.room, e = room.effects?.[key];
+  if (!e) return;
+  const zone = room.zone || JOINVILLE.zone;
+  const names = Object.entries(room.players || {}).filter(([, p]) => p.approved).map(([pid]) => [pid, C.nameOf(pid)]);
+  const st = { spot: null, as: null };
+  L0.hidden = false;
+  L0.innerHTML = `<div class="card ze"><div class="row between"><p class="label cyan">CLONE (BETA)</p><p class="label gold">SCAN ENDS <span data-clock="until:${e.until}"></span></p></div>
+    <p class="soft" style="margin:2px 0">1. Tap the map to drop your clone (inside the dashed circle). 2. Pick whose name it shows.</p>
+    <div id="cl-map" style="height:42dvh;min-height:260px;border:3px solid #000;border-radius:10px;overflow:hidden;background:#1a1530"><p class="muted" style="padding:20px">Loading map…</p></div>
+    <p class="label cyan" style="margin-top:6px">SHOW IT AS</p>
+    <div class="grid2" id="cl-names">${names.map(([pid, n]) => `<button class="chip" data-cl-as="${pid}" style="justify-content:center">${C.esc(n)}</button>`).join('')}</div>
+    <button class="btn cyan" data-cl="drop">DROP CLONE</button>
+    <button class="link" data-cl="back">Back to the game</button></div>`;
+  let Lf = null, map = null, marker = null;
+  try { const ZE = await import('./zone-edit.js?v=26'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
+  const me = S.loc ? [S.loc.lat, S.loc.lng] : null;
+  if (Lf && document.getElementById('cl-map')) {
+    const host = document.getElementById('cl-map'); host.innerHTML = '';
+    map = Lf.map(host, { zoomControl: true });
+    Lf.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Imagery © Esri' }).addTo(map);
+    Lf.polygon(zone.map((p) => [p.lat, p.lng]), { color: '#FFD23F', weight: 3, fillOpacity: 0.05, interactive: false }).addTo(map);
+    if (me) {
+      Lf.circle(me, { radius: P.CLONE_RADIUS, color: '#4CC9F0', weight: 2, dashArray: '6 6', fillOpacity: 0.08, interactive: false }).addTo(map);
+      Lf.circleMarker(me, { radius: 8, color: '#fff', weight: 3, fillColor: '#2E86FF', fillOpacity: 1, interactive: false }).addTo(map);
+      map.setView(me, 19);
+    } else map.fitBounds(zone.map((p) => [p.lat, p.lng]));
+    map.on('click', (ev) => {
+      const spot = { lat: ev.latlng.lat, lng: ev.latlng.lng };
+      if (S.loc && distM(S.loc, spot) > P.CLONE_RADIUS) { C.toast(`Too far. Stay within ${P.CLONE_RADIUS} m of you`); return; }
+      st.spot = spot;
+      if (marker) marker.setLatLng(ev.latlng);
+      else marker = Lf.marker(ev.latlng, { icon: Lf.divIcon({ className: '', html: '<div class="ze-dot" style="background:#5EE6A8;box-shadow:0 0 0 2px #5EE6A8">?</div>', iconSize: [30, 30], iconAnchor: [15, 15] }) }).addTo(map);
+    });
+  }
+  const close = () => { if (map) map.remove(); L0.onclick = null; L0.hidden = true; L0.innerHTML = ''; C.render(); };
+  L0.onclick = async (ev) => {
+    const asB = ev.target.closest('[data-cl-as]');
+    if (asB) { st.as = asB.dataset.clAs; L0.querySelectorAll('[data-cl-as]').forEach((b) => b.classList.toggle('on', b === asB)); return; }
+    const b = ev.target.closest('[data-cl]'); if (!b) return;
+    if (b.dataset.cl === 'back') { close(); return; }
+    if (!st.spot) { C.toast('Tap the map to drop your clone first'); return; }
+    if (!st.as) { C.toast('Pick whose name it shows'); return; }
+    const r = await P.placeClone(S.db, S.code, S.pid, key, st.spot, st.as);
+    if (r.ok) { S.cloneOpen = null; close(); C.toast(`Clone dropped as ${C.nameOf(st.as)}`); } else C.toast(r.reason);
+  };
 }
 
 function radarHtml(title, pts, color, until, canShrink, mini) {
@@ -312,6 +380,11 @@ export function perkLoop(st) {
     const left = inv[1].until - now, n = nearest(isSeeker);
     if (left <= 1300 && n && n.d < 15) { lastHold = Date.now(); P.holdInvis(S.db, S.code, inv[0]).catch(() => {}); }
   }
+  // out of zone (free hiders, seeking): tell seekers now, show them the spot after 30 s, again every 30 s
+  if (C.phase() === 'seek' && st.role === 'hider' && st.status === 'free' && S.loc && Date.now() - S.locT < 15000 && S.zone === 'out') {
+    if (!S.outSince) { S.outSince = Date.now(); S.outPing = 0; P.leftZone(S.db, S.code, S.pid).catch(() => {}); if (navigator.vibrate) navigator.vibrate([300, 100, 300]); }
+    else if (Date.now() - S.outSince >= P.OUT_GRACE && Date.now() - (S.outPing || 0) >= P.OUT_GRACE) { S.outPing = Date.now(); P.outZonePing(S.db, S.code, S.pid).catch(() => {}); }
+  } else if (S.zone !== 'out' || st.status !== 'free') { S.outSince = null; S.outPing = 0; }
   // camping: seeker inside the jail zone for 60 s straight
   const lock = P.jailLock(room, now);
   const jail = room.jail || JOINVILLE.jail;
@@ -470,6 +543,7 @@ export async function perkAction(act, el) {
       if (!r.ok) C.toast(r.reason); else if (r.note) C.toast(r.note);
       return true;
     }
+    case 'clone-open': { openClonePlacer(el.dataset.key); return true; }
     case 'ghost': { const ok = await P.ghostDodge(db, code, S.pid, el.dataset.key); C.toast(ok ? 'Ghost Mode! You stayed hidden' : 'Too late!'); return true; }
     case 'compass-hide': S.hideCompass = C.now(); return true;
     case 'compass-live': startHeading(); C.toast('Allow motion if your phone asks, then turn in a circle'); S.modalKey = ''; return true;

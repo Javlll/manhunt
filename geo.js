@@ -24,12 +24,21 @@ function px(x, y) {
 
 export const JOINVILLE = {
   name: 'Joinville Park',
-  // follows the yellow outline; stops at the path on the water side and before the east backyards
-  zone: [px(60, 1000), px(230, 760), px(560, 700), px(840, 770), px(1090, 890), px(1050, 1150),
-         px(1000, 1500), px(950, 1880), px(230, 1900), px(200, 1450), px(120, 1200)],
-  jail: px(640, 1280),
+  // Javi's zone + jail, set by walking the park with the zone editor (room MMKY, Dec 20 2026)
+  zone: [{ lat: 37.567207, lng: -122.294744 }, { lat: 37.567386, lng: -122.294489 }, { lat: 37.56774, lng: -122.293525 },
+         { lat: 37.56782, lng: -122.293139 }, { lat: 37.567401, lng: -122.292067 }, { lat: 37.566799, lng: -122.292334 },
+         { lat: 37.566193, lng: -122.292567 }, { lat: 37.565625, lng: -122.292773 }, { lat: 37.565624, lng: -122.294991 },
+         { lat: 37.566215, lng: -122.294104 }, { lat: 37.566769, lng: -122.294354 }],
+  jail: { lat: 37.566754, lng: -122.293623, r: 21 },
   noGo: [px(300, 1460), px(560, 1460), px(560, 1890), px(300, 1890)], // swim center building
 };
+
+// If the host phone saved a newer zone in the editor, every screen on that phone uses it
+// (tour, demo, story, new rooms), so all the maps line up.
+try {
+  const saved = typeof localStorage !== 'undefined' && JSON.parse(localStorage.getItem('mh-zone') || 'null');
+  if (saved && saved.zone?.length >= 3 && saved.jail) { JOINVILLE.zone = saved.zone; JOINVILLE.jail = saved.jail; }
+} catch (e) {}
 
 export function inPolygon(p, poly) {
   let inside = false;

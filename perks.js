@@ -1,6 +1,7 @@
 // Perk wheels, recruiting and the camping check. Same db API as engine.js.
-import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=25';
-export { catchCut } from './engine.js?v=25';
+import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=26';
+import { distM } from './geo.js?v=26';
+export { catchCut } from './engine.js?v=26';
 
 const R = (code) => `rooms/${code}`;
 const SPIN_COOLDOWN = 120000;
@@ -15,7 +16,7 @@ export const SEEKER_WHEEL = [
   ['radar', 5], ['compass', 10], ['hotcold', 15], ['jingle', 15], ['jammer', 10], ['gas', 10], ['nothing', 25], ['snowed', 10],
 ];
 export const HIDER_WHEEL = [
-  ['invis', 5], ['sight', 15], ['closest', 20], ['ghost', 10], ['hotfeet', 10], ['nothing', 25], ['exposed', 15],
+  ['invis', 5], ['sight', 15], ['closest', 20], ['ghost', 10], ['hotfeet', 10], ['clone', 10], ['nothing', 15], ['exposed', 15],
 ];
 export const PERK = {
   radar: { name: 'RADAR', desc: 'See every hider for 10 seconds. Hiders with Ghost Mode get 5 seconds to block it.' },
@@ -26,6 +27,7 @@ export const PERK = {
   gas: { name: 'GAS CLOSES IN', desc: 'The zone shrinks for everyone for 1 minute.' },
   nothing: { name: 'NOTHING', desc: 'Better luck next time.' },
   snowed: { name: 'SNOWED IN', desc: 'Backfire! Don\'t move for 15 seconds. Hiders know.' },
+  clone: { name: 'CLONE (BETA)', desc: 'When a seeker uses Radar, drop a fake dot near you with anyone\'s name on it.' },
   invis: { name: 'INVISIBILITY', desc: '20 seconds where tags don\'t count.' },
   sight: { name: 'SEEKER SIGHT', desc: 'See every seeker for 2 seconds.' },
   closest: { name: 'CLOSEST SEEKER', desc: 'See how far the closest seeker is.' },
@@ -95,6 +97,10 @@ export async function spin(db, code, pid, rng = Math.random) {
 }
 
 async function addEffect(db, code, e) { return db.push(`${R(code)}/effects`, e); }
+// out of zone: seekers are told right away; after 30 s outside, seekers see the hider on the map
+export const OUT_GRACE = 30000;
+export async function leftZone(db, code, pid) { const now = db.now(); return addEffect(db, code, { type: 'leftzone', by: pid, t: now, until: now + 8000 }); }
+export async function outZonePing(db, code, pid) { const now = db.now(); return addEffect(db, code, { type: 'outzone', by: pid, t: now, until: now + 15000 }); }
 
 export async function usePerk(db, code, pid) {
   const room = await db.get(R(code));
@@ -105,6 +111,7 @@ export async function usePerk(db, code, pid) {
   const held = room.perks?.[pid]?.held;
   if (!held) return { ok: false, reason: 'No perk' };
   if (held === 'ghost') return { ok: false, reason: 'Ghost Mode works by itself when a seeker scans' };
+  if (held === 'clone') return { ok: false, reason: 'Clone pops up by itself when a seeker scans' };
   if (st.role === 'hider' && isJammed(room, now)) return { ok: false, reason: 'Perks jammed!' };
   const res = await db.tx(`${R(code)}/perks/${pid}/held`, (cur) => (cur === held ? null : undefined));
   if (!res.committed) return { ok: false, reason: 'Already used' };
@@ -139,6 +146,23 @@ export async function ghostDodge(db, code, pid, effectKey) {
   await db.set(`${R(code)}/effects/${effectKey}/ghosted/${pid}`, true);
   await bump(db, code, pid, { pts: 2, ghosts: 1 });
   return true;
+}
+
+// Clone (beta): during a Radar scan, a hider holding Clone drops a fake dot near them with any player's name
+export const CLONE_RADIUS = 40;
+export async function placeClone(db, code, pid, effectKey, spot, asPid) {
+  const now = db.now();
+  const room = await db.get(R(code));
+  const e = room?.effects?.[effectKey];
+  if (!e || e.type !== 'radar' || now >= e.until) return { ok: false, reason: 'The scan is over' };
+  if (room.state?.[pid]?.status !== 'free') return { ok: false, reason: 'Only free hiders' };
+  const me = room.locs?.[pid];
+  if (me && distM(me, spot) > CLONE_RADIUS + Math.min(me.acc || 0, 20)) return { ok: false, reason: `Too far. Stay within ${CLONE_RADIUS} m of you` };
+  if (!room.players?.[asPid]) return { ok: false, reason: 'Pick a name' };
+  const res = await db.tx(`${R(code)}/perks/${pid}/held`, (cur) => (cur === 'clone' ? null : undefined));
+  if (!res.committed) return { ok: false, reason: 'No Clone perk' };
+  await db.set(`${R(code)}/effects/${effectKey}/clones/${pid}`, { lat: spot.lat, lng: spot.lng, as: asPid, t: now });
+  return { ok: true };
 }
 
 // Invisibility: the hider's phone keeps it frozen at 1 s while a seeker is close (max 15 s)

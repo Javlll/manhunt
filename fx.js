@@ -1,5 +1,5 @@
 // Sounds, pixel cats, the "tribute caught" animation and the live gas map.
-import { centroid } from './geo.js?v=25';
+import { centroid } from './geo.js?v=26';
 
 // ---------- sound: real <audio> plays even when Web Audio is muted ----------
 const SR = 22050;
@@ -143,79 +143,15 @@ function next() {
   setTimeout(next, 7600);
 }
 
-// ---------- live gas map ----------
-export function gasMapHtml(zone, until, elapsed = 0, scale = 0.75) {
-  const lats = zone.map((p) => p.lat), lngs = zone.map((p) => p.lng);
-  const box = { minLat: Math.min(...lats), maxLat: Math.max(...lats), minLng: Math.min(...lngs), maxLng: Math.max(...lngs) };
-  const W = 300, H = 210, pad = 14;
-  const sx = (W - 2 * pad) / (box.maxLng - box.minLng || 1), sy = (H - 2 * pad) / (box.maxLat - box.minLat || 1);
-  const k = Math.min(sx, sy * 0.79);
-  const proj = (p) => [pad + (p.lng - box.minLng) * k + ((W - 2 * pad) - (box.maxLng - box.minLng) * k) / 2, H - pad - (p.lat - box.minLat) * k / 0.79 - ((H - 2 * pad) - (box.maxLat - box.minLat) * k / 0.79) / 2];
-  const pts = zone.map((p) => proj(p).map((n) => n.toFixed(1)).join(',')).join(' ');
-  const [cx, cy] = proj(centroid(zone));
-  window.__gasProj = proj;
-  return `<div class="card gasmap"><div class="row between"><p class="label coral">GAS! ZONE SHRINKING</p><p class="label gold" data-clock="until:${until}"></p></div>
-    <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Map: the safe zone is shrinking, your dot shows where you are">
-      <defs><pattern id="gasp" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#2E5C2A"></rect><rect width="4" height="4" fill="#3F7A36"></rect></pattern></defs>
-      <polygon points="${pts}" fill="url(#gasp)" stroke="#5EE6A8" stroke-width="2" stroke-dasharray="5 4" opacity="0.9"></polygon>
-      <g class="gas-safe" style="transform-origin:${cx.toFixed(1)}px ${cy.toFixed(1)}px;--gs:${scale};animation-delay:-${Math.min(45, elapsed).toFixed(1)}s">
-        <polygon points="${pts}" fill="#15112D" stroke="#FFD23F" stroke-width="3"></polygon></g>
-      <circle data-gasme r="6" cx="-20" cy="-20" fill="#FF6B6B" stroke="#000" stroke-width="2"></circle>
-    </svg>
-    <p class="muted">The gold line closes in slowly. Stay inside it. Green is gas. Red dot = you.</p></div>`;
-}
-export function updateGasMap(loc) {
-  const dot = document.querySelector('[data-gasme]');
-  if (!dot || !loc || !window.__gasProj) return;
-  const [x, y] = window.__gasProj(loc);
-  dot.setAttribute('cx', x.toFixed(1)); dot.setAttribute('cy', y.toFixed(1));
-}
-
-// ---------- Hot Feet map: your bigger zone, then gas slowly filling it back ----------
-function projector(polys, W, H, pad) {
-  const all = polys.flat();
-  const lats = all.map((p) => p.lat), lngs = all.map((p) => p.lng);
-  const b = { a: Math.min(...lats), A: Math.max(...lats), o: Math.min(...lngs), O: Math.max(...lngs) };
-  const k = Math.min((W - 2 * pad) / (b.O - b.o || 1), ((H - 2 * pad) / (b.A - b.a || 1)) * 0.79);
-  const ox = (W - (b.O - b.o) * k) / 2, oy = (H - (b.A - b.a) * k / 0.79) / 2;
-  return (p) => [ox + (p.lng - b.o) * k, H - oy - (p.lat - b.a) * k / 0.79];
-}
-function scaled(poly, f) { const c = centroid(poly); return poly.map((p) => ({ lat: c.lat + (p.lat - c.lat) * f, lng: c.lng + (p.lng - c.lng) * f })); }
-export function hotFeetMapHtml(zone, e, now, bigMs) {
-  const W = 300, H = 220;
-  const outer = scaled(zone, 1.5);
-  const proj = projector([outer], W, H, 10);
-  const pts = (poly) => poly.map((p) => proj(p).map((n) => n.toFixed(1)).join(',')).join(' ');
-  const [cx, cy] = proj(centroid(zone));
-  const bigEnd = e.t + bigMs, shrinking = now >= bigEnd;
-  const shrinkDur = (e.until - bigEnd) / 1000, into = Math.max(0, (now - bigEnd) / 1000);
-  window.__gasProj = proj;
-  return `<div class="card gasmap" style="border-color:${shrinking ? 'var(--coral)' : 'var(--cyan)'}">
-    <div class="row between"><p class="label ${shrinking ? 'coral' : 'cyan'}">${shrinking ? 'HOT FEET: GAS FILLING BACK IN' : 'HOT FEET: YOUR ZONE IS BIGGER'}</p>
-      <p class="label gold" data-clock="until:${shrinking ? e.until : bigEnd}"></p></div>
-    <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Map: your bigger Hot Feet zone around the normal park zone">
-      <defs><pattern id="gasp2" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#2E5C2A"></rect><rect width="4" height="4" fill="#3F7A36"></rect></pattern></defs>
-      ${shrinking ? `<polygon points="${pts(outer)}" fill="url(#gasp2)" stroke="#5EE6A8" stroke-width="2" stroke-dasharray="5 4"></polygon>` : ''}
-      <g class="${shrinking ? 'hf-shrink' : ''}" style="transform-origin:${cx.toFixed(1)}px ${cy.toFixed(1)}px;${shrinking ? `animation-duration:${shrinkDur.toFixed(1)}s;animation-delay:-${into.toFixed(1)}s` : ''}">
-        <polygon points="${pts(outer)}" fill="#15112D" stroke="#4CC9F0" stroke-width="3"></polygon></g>
-      <polygon points="${pts(zone)}" fill="none" stroke="#FFD23F" stroke-width="2" stroke-dasharray="6 5"></polygon>
-      <circle data-gasme r="6" cx="-20" cy="-20" fill="#FF6B6B" stroke="#000" stroke-width="2"></circle>
-    </svg>
-    <p class="muted">${shrinking ? 'Green gas is filling your extra space. Get back inside the gold dashed line before it closes.' : 'Blue line = your zone. Gold dashed line = normal zone. Red dot = you.'}</p></div>`;
-}
-
-
 // ---------- real satellite map of the park (Esri tiles drawn as plain <img>s, so it survives re-renders) ----------
 const TILE = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile';
 function wx(lng, z) { return ((lng + 180) / 360) * 256 * 2 ** z; }
 function wy(lat, z) { const s = Math.sin((lat * Math.PI) / 180); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256 * 2 ** z; }
 const escS = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-// pts: [{lat,lng,name,dist}], me: {lat,lng} or null
-export function parkMapHtml({ zone, jail, pts = [], me = null, color = '#5EE6A8', W = 300, H = 300 }) {
-  const all = [...zone, ...pts, ...(me ? [me] : [])];
-  const lat0 = Math.min(...all.map((p) => p.lat)), lat1 = Math.max(...all.map((p) => p.lat));
-  const lng0 = Math.min(...all.map((p) => p.lng)), lng1 = Math.max(...all.map((p) => p.lng));
-  const pad = 26;
+// shared satellite background: fits the given points into W x H, returns tiles + projection
+function satBase(fitPts, W, H, pad = 26) {
+  const lat0 = Math.min(...fitPts.map((p) => p.lat)), lat1 = Math.max(...fitPts.map((p) => p.lat));
+  const lng0 = Math.min(...fitPts.map((p) => p.lng)), lng1 = Math.max(...fitPts.map((p) => p.lng));
   let z = 18;
   while (z > 12 && (wx(lng1, z) - wx(lng0, z) > W - 2 * pad || wy(lat0, z) - wy(lat1, z) > H - 2 * pad)) z--;
   const cx = (wx(lng0, z) + wx(lng1, z)) / 2, cy = (wy(lat0, z) + wy(lat1, z)) / 2;
@@ -225,21 +161,87 @@ export function parkMapHtml({ zone, jail, pts = [], me = null, color = '#5EE6A8'
   for (let tx = Math.floor(left / 256); tx <= Math.floor((left + W) / 256); tx++)
     for (let ty = Math.floor(top / 256); ty <= Math.floor((top + H) / 256); ty++)
       tiles += `<img src="${TILE}/${z}/${ty}/${tx}" alt="" draggable="false" style="position:absolute;left:${(tx * 256 - left).toFixed(1)}px;top:${(ty * 256 - top).toFixed(1)}px;width:256px;height:256px;max-width:none">`;
-  const mpp = (156543.03 * Math.cos((jail.lat * Math.PI) / 180)) / 2 ** z;
-  const jr = (jail.r || 20) / mpp;
-  const poly = zone.map((p) => `${X(p).toFixed(1)},${Y(p).toFixed(1)}`).join(' ');
-  const dot = (p, i) => {
+  const mpp = (lat) => (156543.03 * Math.cos((lat * Math.PI) / 180)) / 2 ** z;
+  return { tiles, X, Y, mpp, z };
+}
+const ptsStr = (poly, X, Y) => poly.map((p) => `${X(p).toFixed(1)},${Y(p).toFixed(1)}`).join(' ');
+function jailSvg(jail, X, Y, mpp) {
+  if (!jail) return '';
+  const jr = Math.max(4, (jail.r || 20) / mpp(jail.lat));
+  return `<circle cx="${X(jail).toFixed(1)}" cy="${Y(jail).toFixed(1)}" r="${jr.toFixed(1)}" fill="rgba(76,201,240,.3)" stroke="#4CC9F0" stroke-width="2"></circle>
+      <text x="${X(jail).toFixed(1)}" y="${(Y(jail) + 4).toFixed(1)}" text-anchor="middle" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke" font-size="10" font-family="Rubik,sans-serif" font-weight="700">JAIL</text>`;
+}
+const frame = (W, H, inner) => `<div class="parkmap" style="position:relative;width:${W}px;height:${H}px;overflow:hidden;border:3px solid #000;border-radius:10px;background:#1a2a1a;align-self:center;flex:none">${inner}
+    <span style="position:absolute;right:4px;bottom:2px;font-size:9px;color:#fff;text-shadow:0 0 2px #000">Imagery © Esri</span></div>`;
+
+// pts: [{lat,lng,name,dist}], me: {lat,lng} or null
+export function parkMapHtml({ zone, jail, pts = [], me = null, color = '#5EE6A8', W = 300, H = 300 }) {
+  const { tiles, X, Y, mpp } = satBase([...zone, ...pts, ...(me ? [me] : [])], W, H);
+  const dot = (p) => {
     const x = X(p), y = Y(p), right = x > W * 0.6;
-    return `<g><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="7" fill="${color}" stroke="#000" stroke-width="2.5"></circle>
+    return `<g><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="7" fill="${p.color || color}" stroke="#000" stroke-width="2.5"></circle>
       <text x="${(right ? x - 11 : x + 11).toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="${right ? 'end' : 'start'}" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke" font-size="12" font-family="Rubik,sans-serif" font-weight="700">${escS(p.name)}${p.dist != null ? ' · ' + Math.round(p.dist) + 'm' : ''}</text></g>`;
   };
   const meSvg = me ? `<g><circle cx="${X(me).toFixed(1)}" cy="${Y(me).toFixed(1)}" r="8" fill="#2E86FF" stroke="#fff" stroke-width="3"></circle>
       <text x="${X(me).toFixed(1)}" y="${(Y(me) - 13).toFixed(1)}" text-anchor="middle" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke" font-size="11" font-family="Rubik,sans-serif" font-weight="700">YOU</text></g>` : '';
-  return `<div class="parkmap" style="position:relative;width:${W}px;height:${H}px;overflow:hidden;border:3px solid #000;border-radius:10px;background:#1a2a1a;align-self:center;flex:none">${tiles}
-    <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="position:absolute;inset:0" role="img" aria-label="Satellite map of the park with ${pts.length} players marked">
-      <polygon points="${poly}" fill="rgba(255,210,63,.08)" stroke="#FFD23F" stroke-width="3"></polygon>
-      <circle cx="${X(jail).toFixed(1)}" cy="${Y(jail).toFixed(1)}" r="${Math.max(4, jr).toFixed(1)}" fill="rgba(76,201,240,.3)" stroke="#4CC9F0" stroke-width="2"></circle>
-      <text x="${X(jail).toFixed(1)}" y="${(Y(jail) + 4).toFixed(1)}" text-anchor="middle" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke" font-size="10" font-family="Rubik,sans-serif" font-weight="700">JAIL</text>
-      ${meSvg}${pts.map(dot).join('')}</svg>
-    <span style="position:absolute;right:4px;bottom:2px;font-size:9px;color:#fff;text-shadow:0 0 2px #000">Imagery © Esri</span></div>`;
+  return frame(W, H, `${tiles}<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="position:absolute;inset:0" role="img" aria-label="Satellite map of the park with ${pts.length} players marked">
+      <polygon points="${ptsStr(zone, X, Y)}" fill="rgba(255,210,63,.08)" stroke="#FFD23F" stroke-width="3"></polygon>
+      ${jailSvg(jail, X, Y, mpp)}${meSvg}${pts.map(dot).join('')}</svg>`);
+}
+
+// ---------- gas maps (Gas perk + Hot Feet) on the same satellite view ----------
+// The safe line is redrawn a few times a second from the clock, so it works on every phone.
+function scaledAround(poly, c, f) { return poly.map((p) => ({ lat: c.lat + (p.lat - c.lat) * f, lng: c.lng + (p.lng - c.lng) * f })); }
+let gasTimer = null;
+function gasLoop() {
+  const g = window.__gas;
+  const el = document.querySelector('[data-gaspath]');
+  if (!g || !el) { clearInterval(gasTimer); gasTimer = null; return; }
+  const t = Math.min(1, Math.max(0, (Date.now() - g.start) / (g.dur * 1000)));
+  const f = g.from + (g.to - g.from) * t;
+  const safe = scaledAround(g.zone, g.c, f);
+  const outer = g.outer || g.zone;
+  const d = (poly) => 'M' + poly.map((p) => `${g.X(p).toFixed(1)},${g.Y(p).toFixed(1)}`).join('L') + 'Z';
+  el.setAttribute('d', Date.now() < g.start ? '' : d(outer) + d(safe));
+  const sl = document.querySelector('[data-gassafe]'); if (sl) sl.setAttribute('points', ptsStr(safe, g.X, g.Y));
+}
+function startGas(state) {
+  window.__gas = state;
+  if (!gasTimer) gasTimer = setInterval(gasLoop, 250);
+  setTimeout(gasLoop, 0);
+}
+export function gasMapHtml(zone, until, elapsed = 0, scale = 0.75, opts = {}) {
+  const W = 300, H = 280, c = centroid(zone);
+  const { tiles, X, Y, mpp } = satBase(zone, W, H, 18);
+  startGas({ zone, c, X, Y, start: Date.now() - elapsed * 1000, from: 1, to: scale, dur: opts.dur || 45 });
+  return `<div class="card gasmap"><div class="row between"><p class="label coral">GAS! ZONE SHRINKING</p><p class="label gold" data-clock="until:${until}"></p></div>
+    ${frame(W, H, `${tiles}<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="position:absolute;inset:0" role="img" aria-label="Satellite map: the safe zone is shrinking, red dot is you">
+      <path data-gaspath fill="rgba(94,230,168,.5)" fill-rule="evenodd" stroke="none"></path>
+      <polygon points="${ptsStr(zone, X, Y)}" fill="none" stroke="#5EE6A8" stroke-width="2" stroke-dasharray="5 4"></polygon>
+      <polygon data-gassafe points="${ptsStr(zone, X, Y)}" fill="none" stroke="#FFD23F" stroke-width="3"></polygon>
+      ${jailSvg(opts.jail, X, Y, mpp)}
+      <circle data-gasme r="7" cx="-20" cy="-20" fill="#FF6B6B" stroke="#000" stroke-width="2.5"></circle></svg>`)}
+    <p class="muted">The gold line closes in slowly. Stay inside it. Green is gas. Red dot = you.</p></div>`;
+}
+export function updateGasMap(loc) {
+  const dot = document.querySelector('[data-gasme]'), g = window.__gas;
+  if (!dot || !loc || !g) return;
+  dot.setAttribute('cx', g.X(loc).toFixed(1)); dot.setAttribute('cy', g.Y(loc).toFixed(1));
+}
+export function hotFeetMapHtml(zone, e, now, bigMs, opts = {}) {
+  const W = 300, H = 280, c = centroid(zone);
+  const outer = scaledAround(zone, c, 1.5);
+  const { tiles, X, Y, mpp } = satBase(outer, W, H, 14);
+  const bigEnd = e.t + bigMs, shrinking = now >= bigEnd;
+  startGas({ zone, outer, c, X, Y, start: bigEnd, from: 1.5, to: 1, dur: opts.dur || (e.until - bigEnd) / 1000 });
+  return `<div class="card gasmap" style="border-color:${shrinking ? 'var(--coral)' : 'var(--cyan)'}">
+    <div class="row between"><p class="label ${shrinking ? 'coral' : 'cyan'}">${shrinking ? 'HOT FEET: GAS FILLING BACK IN' : 'HOT FEET: YOUR ZONE IS BIGGER'}</p>
+      <p class="label gold" data-clock="until:${shrinking ? e.until : bigEnd}"></p></div>
+    ${frame(W, H, `${tiles}<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="position:absolute;inset:0" role="img" aria-label="Satellite map: your bigger Hot Feet zone around the normal zone">
+      <path data-gaspath fill="rgba(94,230,168,.5)" fill-rule="evenodd" stroke="none"></path>
+      <polygon data-gassafe points="${ptsStr(outer, X, Y)}" fill="none" stroke="#4CC9F0" stroke-width="3"></polygon>
+      <polygon points="${ptsStr(zone, X, Y)}" fill="none" stroke="#FFD23F" stroke-width="2" stroke-dasharray="6 5"></polygon>
+      ${jailSvg(opts.jail, X, Y, mpp)}
+      <circle data-gasme r="7" cx="-20" cy="-20" fill="#FF6B6B" stroke="#000" stroke-width="2.5"></circle></svg>`)}
+    <p class="muted">${shrinking ? 'Green gas is filling your extra space. Get back inside the gold dashed line before it closes.' : 'Blue line = your zone. Gold dashed line = normal zone. Red dot = you.'}</p></div>`;
 }
