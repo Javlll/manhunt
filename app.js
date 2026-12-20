@@ -1,14 +1,15 @@
-import { firebaseDB, memoryDB } from './db.js?v=5';
-import * as E from './engine.js?v=5';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=5';
-import * as P from './perks.js?v=5';
-import * as PU from './perks-ui.js?v=5';
-import { firebaseConfig } from './firebase-config.js?v=5';
+import { firebaseDB, memoryDB } from './db.js?v=6';
+import * as E from './engine.js?v=6';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=6';
+import * as P from './perks.js?v=6';
+import * as PU from './perks-ui.js?v=6';
+import { firebaseConfig } from './firebase-config.js?v=6';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
 const params = new URLSearchParams(location.search);
-const DEMO = params.has('demo');
+const TOUR = params.has('tour');
+const DEMO = params.has('demo') || TOUR;
 const S = {
   db: null, uid: null, code: null, pid: null, room: null, unsub: null,
   home: { step: 'code', code: (params.get('room') || '').toUpperCase(), roster: null, hosting: false, msg: '' },
@@ -45,6 +46,7 @@ async function init() {
   try {
     S.db = DEMO ? memoryDB() : await firebaseDB(firebaseConfig);
     S.uid = S.db.uid || localStorage.getItem('mh-demo-uid') || ('demo-' + Math.random().toString(36).slice(2));
+    if (TOUR) { await setupTour(); return; }
     if (DEMO) { localStorage.setItem('mh-demo-uid', S.uid); await setupDemo(); }
     if (params.get('album')) { render(); setInterval(loop, 500); return openAlbum(params.get('album').toUpperCase()); }
     const saved = JSON.parse(localStorage.getItem('mh') || 'null');
@@ -625,5 +627,126 @@ async function setupDemo() {
   }, 1000);
 }
 
-if (DEMO) window.__mh = { S, E };
+
+// ---------- screen tour: every real screen with fake data, Next / Back ----------
+async function setupTour() {
+  const db = S.db, code = 'TOUR';
+  const jail = JOINVILLE.jail;
+  const off = (dn, de) => ({ lat: jail.lat + dn / 111320, lng: jail.lng + de / 88250 });
+  const me = off(-45, 20);
+  const names = E.ROSTER.slice(0, 10);
+  const pid = (n) => E.pidOf(n);
+  const spots = { jeran: off(-10, 35), michelle: off(30, -60), alisson: off(-70, -30), 'tall-brian': off(60, 40), 'short-brian': off(-25, 90),
+    esiake: off(85, -10), miles: off(-110, 15), massion: off(20, 120), tami: off(-60, -95) };
+  const seekersIfMeSeeker = ['javi', 'jeran', 'esiake', 'miles', 'massion'];
+  const seekersIfMeHider = ['jeran', 'michelle', 'esiake', 'miles', 'massion'];
+  let photos = null;
+
+  function room({ phase = 'seek', meRole = 'seeker', meStatus, host = 'jeran', perks = true, jailed = [], extra = {} } = {}) {
+    const t = Date.now();
+    const seekers = meRole === 'seeker' ? seekersIfMeSeeker : seekersIfMeHider;
+    const players = {}, teams = {}, state = {}, locs = {}, scores = {};
+    names.forEach((n, i) => {
+      const p = pid(n);
+      players[p] = { name: n, uid: p === 'javi' ? S.uid : 'bot', approved: true, playing: true, joinedAt: t };
+      teams[p] = seekers.includes(p) ? 'red' : 'green';
+      const role = seekers.includes(p) ? 'seeker' : 'hider';
+      state[p] = role === 'seeker' ? { role, status: 'seeker' } : { role, status: jailed.includes(p) ? 'jail' : 'free', freeSince: t - 60000, freeMs: 0 };
+      if (spots[p]) locs[p] = { ...spots[p], acc: 8, t, zone: 'in' };
+      scores[p] = { pts: [21, 18, 15, 12, 9, 9, 6, 5, 3, 2][i], catches: [3, 4, 1, 0, 2, 0, 1, 0, 0, 0][i], rescues: [1, 0, 2, 1, 0, 0, 0, 1, 0, 0][i],
+        jailed: [1, 0, 2, 3, 1, 2, 0, 1, 2, 1][i], survivedMin: [9, 4, 15, 12, 6, 8, 3, 7, 5, 2][i], dist: [820, 640, 1100, 540, 300, 450, 200, 700, 380, 260][i],
+        spins: [4, 2, 3, 1, 5, 2, 1, 0, 2, 1][i], recruits: [1, 2, 0, 0, 0, 0, 0, 0, 1, 0][i], unlucky: [1, 0, 0, 2, 0, 1, 0, 0, 0, 0][i] };
+    });
+    if (meStatus) state.javi = { ...state.javi, status: meStatus };
+    const round = phase === 'lobby' ? { n: 0, phase: 'lobby' }
+      : phase === 'hide' ? { n: 2, phase: 'hide', seekTeam: 'red', hideStart: t - 40000, seekStart: t + 80000, endsAt: t + 80000 + 900000 }
+      : phase === 'over' ? { n: 2, phase: 'over', seekTeam: 'red', winner: 'hiders', endReason: "time's up", endedAt: t, scored: true }
+      : { n: 2, phase: 'seek', seekTeam: 'red', hideStart: t - 300000, seekStart: t - 180000, endsAt: t + 720000 };
+    const log = { a: { t: t - 90000, text: 'Round 2: Team Candy Cane seeks' }, b: { t: t - 60000, text: 'SEEKERS GO!' }, c: { t: t - 20000, text: 'Jeran caught Alisson' } };
+    return { createdAt: t, host, settings: { ...E.DEFAULTS, perks }, roster: Object.fromEntries(E.ROSTER.map((n) => [pid(n), n])),
+      players, teams, state, locs, scores, round, zone: JOINVILLE.zone, jail, log, ...extra };
+  }
+
+  const fx = (type, o = {}) => ({ k1: { type, by: 'javi', t: Date.now(), until: Date.now() + 25000, ...o } });
+  const STEPS = [
+    ['Join screen', async () => { S.code = null; S.pid = null; S.room = null; S.home = { step: 'code', code: '', roster: null, hosting: false, msg: '' }; }],
+    ['Pick your name (others already in)', async () => { await enter(room({ phase: 'lobby', host: 'javi' })); S.code = null; S.home = { step: 'name', code, roster: S.room, hosting: false, msg: '' }; }],
+    ['Lobby (host view)', async () => { const r = room({ phase: 'lobby', host: 'javi' }); r.players.stacey = { name: 'Stacey', uid: 'bot', approved: false, playing: true }; r.scores = null; await enter(r); }],
+    ['How to play', async () => { await enter(room({ phase: 'lobby', host: 'javi' })); S.seen.tut = 0; S.tut = 0; }],
+    ['Safety check', async () => { await enter(room({ phase: 'hide', meRole: 'hider' })); delete S.seen['safe' + code + 2]; }],
+    ['Hide time: seeker', async () => { await enter(room({ phase: 'hide', meRole: 'seeker' })); }],
+    ['Hide time: hider', async () => { await enter(room({ phase: 'hide', meRole: 'hider' })); }],
+    ['Seeking: seeker', async () => { await enter(room({ meRole: 'seeker', jailed: ['alisson'], extra: { perks: { javi: { held: 'compass', nextSpinAt: Date.now() + 74000 } } } })); }],
+    ['Seeking: hider', async () => { await enter(room({ meRole: 'hider', jailed: ['alisson'] })); }],
+    ['"Did Jeran tag you?"', async () => { await enter(room({ meRole: 'hider', extra: { catches: { javi: { seeker: 'jeran', t: Date.now() - 4000, status: 'pending' } } } })); }],
+    ['In jail', async () => { await enter(room({ meRole: 'hider', meStatus: 'jail', jailed: ['alisson'] })); }],
+    ['Rescue popup', async () => { await enter(room({ meRole: 'hider', meStatus: 'jail', extra: { rescues: { javi: { rescuer: 'michelle', t: Date.now(), status: 'pending' } } } })); }],
+    ['Selfie camera + flash', async () => { await enter(room({ meRole: 'seeker' })); PU.openSelfie({ need: 1, title: 'SQUAD SELFIE', sub: 'Tour: tap SNAP to see the flash. Nothing is saved.', onOk: () => PU.showReel('seeker', 'radar') }); }],
+    ['Spin reel', async () => { await enter(room({ meRole: 'seeker' })); PU.showReel('seeker', 'radar'); }],
+    ['Radar (scan, then reveal)', async () => { const t = Date.now(); await enter(room({ meRole: 'seeker', extra: { effects: { k1: { type: 'radar', by: 'javi', t, revealAt: t + 5000, until: t + 20000 } } } })); }],
+    ['Compass', async () => { await enter(room({ meRole: 'seeker', extra: { effects: fx('compass') } })); }],
+    ['Ghost Mode prompt', async () => { const t = Date.now(); await enter(room({ meRole: 'hider', extra: { perks: { javi: { held: 'ghost' } }, effects: { k1: { type: 'radar', by: 'jeran', t, revealAt: t + 5000, until: t + 7000 } } } })); }],
+    ['Jingle Bells (on you)', async () => { await enter(room({ meRole: 'hider', extra: { effects: { k1: { type: 'jingle', by: 'jeran', target: 'javi', t: Date.now(), until: Date.now() + 8000 } } } })); }],
+    ['Snowed In', async () => { await enter(room({ meRole: 'seeker', extra: { effects: fx('snowed', { until: Date.now() + 15000 }) } })); }],
+    ['Invisibility', async () => { await enter(room({ meRole: 'hider', extra: { effects: fx('invis', { until: Date.now() + 20000 }) } })); }],
+    ['Hot & Cold', async () => { await enter(room({ meRole: 'seeker', extra: { effects: fx('hotcold', { until: Date.now() + 30000 }) } })); }],
+    ['Seeker Sight', async () => { await enter(room({ meRole: 'hider', extra: { effects: fx('sight') } })); }],
+    ['Gas + Jammer (hider view)', async () => { const t = Date.now(); await enter(room({ meRole: 'hider', extra: { effects: { g: { type: 'gas', by: 'jeran', t, until: t + 60000 }, j: { type: 'jammer', by: 'esiake', t, until: t + 60000 } } } })); }],
+    ['Recruiting', async () => { await enter(room({ meRole: 'seeker', jailed: ['alisson', 'tami'], extra: { jailLock: { by: 'javi', t: Date.now(), until: Date.now() + 60000 } } })); S.loc = { ...off(-5, 5), acc: 8, t: Date.now() }; }],
+    ['Camping popup', async () => { await enter(room({ meRole: 'seeker', jailed: ['alisson'] })); S.campAsk = true; }],
+    ['Emergency stop', async () => { await enter(room({ meRole: 'seeker' })); stopStep(0); }],
+    ['Round over + high scores', async () => { await enter(room({ phase: 'over', host: 'javi' })); }],
+    ['Selfie album', async () => { await enter(room({ phase: 'over', host: 'javi' })); if (!photos) photos = fakePhotos(); await db.set(`photos/${code}`, photos); await openAlbum(code); }],
+  ];
+  let i = Math.max(0, Math.min(STEPS.length - 1, (+params.get('step') || 1) - 1));
+
+  async function enter(r) {
+    await db.set(`rooms/${code}`, r);
+    S.code = code; S.pid = 'javi';
+    if (!S.unsub) S.unsub = db.on(`rooms/${code}`, (rm) => { if (!rm) return; S.room = rm; render(); });
+    S.room = await db.get(`rooms/${code}`);
+  }
+  function fakePhotos() {
+    const out = {};
+    ['Javi', 'Jeran', 'Michelle', 'Tall Brian', 'Tami', 'Massion'].forEach((n, k) => {
+      const c = document.createElement('canvas'); c.width = 300; c.height = 400;
+      const g = c.getContext('2d'); g.fillStyle = ['#FF6B6B', '#5EE6A8', '#4CC9F0', '#FFD23F', '#FF6B6B', '#5EE6A8'][k]; g.fillRect(0, 0, 300, 400);
+      g.fillStyle = '#0E0B1F'; g.font = 'bold 36px sans-serif'; g.textAlign = 'center'; g.fillText(n.toUpperCase(), 150, 210);
+      out['p' + k] = { by: pid(n), name: n, kind: k % 2 ? 'hider' : 'squad', t: Date.now() - (6 - k) * 300000, round: 1 + (k % 3), img: c.toDataURL('image/jpeg', 0.7), perk: ['radar', 'invis', 'nothing', 'compass', 'exposed', 'ghost'][k] };
+    });
+    return out;
+  }
+  async function go(n) {
+    i = (n + STEPS.length) % STEPS.length;
+    S.userModal = null; S.campAsk = false; S.campSince = null; S.album = null; S.hideCompass = 0; S.effSig = ''; S.modalKey = '';
+    S.seen = { tut: 1, flash: S.seen.flash !== false, ...Object.fromEntries(Object.entries(S.seen).filter(([k]) => k.startsWith('safe'))) };
+    S.seen['safe' + code + 2] = 1;
+    const L = document.getElementById('layer'); L.hidden = true; L.innerHTML = ''; L.classList.remove('ringlight');
+    S.loc = { ...me, acc: 8, t: Date.now() }; S.locOn = true; S.locT = Date.now(); S.zone = 'in';
+    await STEPS[i][1]();
+    history.replaceState(null, '', `?tour=1&step=${i + 1}`);
+    render(); bar();
+  }
+  function bar() {
+    let b = document.getElementById('tourbar');
+    if (!b) {
+      b = document.createElement('div'); b.id = 'tourbar'; document.body.appendChild(b);
+      b.addEventListener('click', (ev) => {
+        const t = ev.target.closest('[data-tour]'); if (!t) return;
+        ev.stopPropagation();
+        if (t.dataset.tour === 'next') go(i + 1); if (t.dataset.tour === 'back') go(i - 1); if (t.dataset.tour === 'again') go(i);
+      });
+    }
+    b.innerHTML = `<button data-tour="back" aria-label="Previous screen">&#9664;</button>
+      <div><p class="label gold">SCREEN TOUR ${i + 1}/${STEPS.length}</p><b>${esc(STEPS[i][0])}</b></div>
+      <button data-tour="again" aria-label="Replay this screen">&#8635;</button><button data-tour="next" aria-label="Next screen">&#9654;</button>`;
+  }
+  setInterval(() => { S.locT = Date.now(); if (S.loc) S.loc.t = Date.now(); }, 2000);
+  document.body.classList.add('touring');
+  window.__mh = { S, E, go };
+  setInterval(loop, 500);
+  await go(i);
+}
+
+if (DEMO && !TOUR) window.__mh = { S, E };
 init();

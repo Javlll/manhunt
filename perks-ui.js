@@ -1,7 +1,7 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=5';
-import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=5';
+import * as P from './perks.js?v=6';
+import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=6';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -365,6 +365,7 @@ export function showReel(role, perk) {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let i = 0, ticks = reduce ? 0 : 16;
   const step = () => {
+    if (!reel.isConnected) return; // screen was closed mid-spin
     if (ticks-- > 0) { reel.textContent = names[i++ % names.length]; C.beep(1, 400 + (i % 4) * 80); setTimeout(step, 70 + (16 - ticks) * 12); return; }
     reel.textContent = P.PERK[perk].name;
     L.querySelector('[data-result]').hidden = false; L.querySelector('[data-sel="ok"]').hidden = false;

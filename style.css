@@ -4,6 +4,7 @@
   --hd:'Bungee',sans-serif; --px:'Press Start 2P',monospace; --tx:'Rubik',sans-serif;
 }
 *{box-sizing:border-box}
+[hidden]{display:none !important}
 html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--tx);-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
 body{min-height:100dvh}
 button,input,select{font:inherit;color:inherit}
@@ -87,3 +88,11 @@ select.field{appearance:none;-webkit-appearance:none;color:var(--text);margin-to
 #layer.ringlight .card.selfie .soft{color:#0E0B1F}
 #layer.ringlight .card.selfie .label{color:#0E0B1F}
 #layer.ringlight .card.selfie .link{color:#0E0B1F;border-color:#0E0B1F}
+/* screen tour bar */
+#tourbar{position:fixed;left:8px;right:8px;bottom:calc(env(safe-area-inset-bottom) + 8px);z-index:60;background:#0E0B1F;border:3px solid var(--gold);border-radius:12px;box-shadow:4px 4px 0 #000;display:flex;align-items:center;gap:8px;padding:6px;max-width:464px;margin:0 auto}
+#tourbar div{flex:1;text-align:center;min-width:0}
+#tourbar b{display:block;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tourbar button{width:48px;height:48px;border-radius:8px;border:3px solid #000;background:var(--gold);color:var(--bg);font-size:20px;cursor:pointer;flex:none}
+#tourbar button[data-tour="again"]{background:var(--panel);color:var(--text);border-color:var(--line)}
+body.touring .screen{padding-bottom:calc(env(safe-area-inset-bottom) + 90px)}
+body.touring #modal,body.touring #layer{padding-bottom:90px}
