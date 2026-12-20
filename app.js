@@ -1,10 +1,10 @@
-import { firebaseDB, memoryDB } from './db.js?v=12';
-import * as E from './engine.js?v=12';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=12';
-import * as P from './perks.js?v=12';
-import * as PU from './perks-ui.js?v=12';
-import * as FX from './fx.js?v=12';
-import { firebaseConfig } from './firebase-config.js?v=12';
+import { firebaseDB, memoryDB } from './db.js?v=13';
+import * as E from './engine.js?v=13';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=13';
+import * as P from './perks.js?v=13';
+import * as PU from './perks-ui.js?v=13';
+import * as FX from './fx.js?v=13';
+import { firebaseConfig } from './firebase-config.js?v=13';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -759,6 +759,8 @@ async function setupTour() {
   const seekersIfMeSeeker = ['javi', 'jeran', 'esiake', 'miles', 'massion'];
   const seekersIfMeHider = ['jeran', 'michelle', 'esiake', 'miles', 'massion'];
   let photos = null, fakeAv = null;
+  // a spot in the Hot Feet extra space: outside the normal zone, inside the 150% zone
+  const hfSpot = () => { const z = JOINVILLE.zone, c = { lat: z.reduce((a, p) => a + p.lat, 0) / z.length, lng: z.reduce((a, p) => a + p.lng, 0) / z.length }, v = z[5]; return { lat: c.lat + (v.lat - c.lat) * 1.22, lng: c.lng + (v.lng - c.lng) * 1.22 }; };
   function fakeAvatar(n, k) {
     const c = document.createElement('canvas'); c.width = 96; c.height = 96;
     const g = c.getContext('2d');
@@ -832,6 +834,8 @@ async function setupTour() {
     ['Invisibility', async () => { await enter(room({ meRole: 'hider', extra: { effects: fx('invis', { until: Date.now() + 20000 }) } })); }],
     ['Hot & Cold', async () => { await enter(room({ meRole: 'seeker', extra: { effects: fx('hotcold', { until: Date.now() + 30000 }) } })); }],
     ['Seeker Sight', async () => { await enter(room({ meRole: 'hider', extra: { effects: fx('sight') } })); }],
+    ['Hot Feet: bigger zone (2 min)', async () => { const t = Date.now(); await enter(room({ meRole: 'hider', extra: { effects: { h: { type: 'hotfeet', by: 'javi', t, until: t + 165000 } } } })); S.loc = { ...hfSpot(), acc: 8, t }; }],
+    ['Hot Feet: gas fills back in', async () => { const t = Date.now(); await enter(room({ meRole: 'hider', extra: { effects: { h: { type: 'hotfeet', by: 'javi', t: t - 121000, until: t + 44000 } } } })); S.loc = { ...hfSpot(), acc: 8, t }; }],
     ['Gas: live map', async () => { const t = Date.now(); await enter(room({ meRole: 'seeker', extra: { effects: { g: { type: 'gas', by: 'jeran', t, until: t + 60000 } } } })); }],
     ['Gas + Jammer (hider view)', async () => { const t = Date.now(); await enter(room({ meRole: 'hider', extra: { effects: { g: { type: 'gas', by: 'jeran', t, until: t + 60000 }, j: { type: 'jammer', by: 'esiake', t, until: t + 60000 } } } })); }],
     ['Recruiting', async () => { await enter(room({ meRole: 'seeker', jailed: ['alisson', 'tami'], extra: { jailLock: { by: 'javi', t: Date.now(), until: Date.now() + 60000 } } })); S.loc = { ...off(-5, 5), acc: 8, t: Date.now() }; }],

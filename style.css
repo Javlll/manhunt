@@ -125,3 +125,6 @@ body.touring #modal,body.touring #layer{padding-bottom:90px}
 .minimap .card{box-shadow:none;padding:10px}
 .minimap svg{max-width:200px !important}
 #modal[data-min]{cursor:pointer}
+.hf-shrink{animation:hfshrink linear both}
+@keyframes hfshrink{from{transform:scale(1)}to{transform:scale(.6667)}}
+@media (prefers-reduced-motion:reduce){.hf-shrink{animation:none;transform:scale(.6667)}}

@@ -1,5 +1,5 @@
 // Sounds, pixel cats, the "tribute caught" animation and the live gas map.
-import { centroid } from './geo.js?v=12';
+import { centroid } from './geo.js?v=13';
 
 // ---------- sound: real <audio> plays even when Web Audio is muted ----------
 const SR = 22050;
@@ -150,4 +150,37 @@ export function updateGasMap(loc) {
   if (!dot || !loc || !window.__gasProj) return;
   const [x, y] = window.__gasProj(loc);
   dot.setAttribute('cx', x.toFixed(1)); dot.setAttribute('cy', y.toFixed(1));
+}
+
+// ---------- Hot Feet map: your bigger zone, then gas slowly filling it back ----------
+function projector(polys, W, H, pad) {
+  const all = polys.flat();
+  const lats = all.map((p) => p.lat), lngs = all.map((p) => p.lng);
+  const b = { a: Math.min(...lats), A: Math.max(...lats), o: Math.min(...lngs), O: Math.max(...lngs) };
+  const k = Math.min((W - 2 * pad) / (b.O - b.o || 1), ((H - 2 * pad) / (b.A - b.a || 1)) * 0.79);
+  const ox = (W - (b.O - b.o) * k) / 2, oy = (H - (b.A - b.a) * k / 0.79) / 2;
+  return (p) => [ox + (p.lng - b.o) * k, H - oy - (p.lat - b.a) * k / 0.79];
+}
+function scaled(poly, f) { const c = centroid(poly); return poly.map((p) => ({ lat: c.lat + (p.lat - c.lat) * f, lng: c.lng + (p.lng - c.lng) * f })); }
+export function hotFeetMapHtml(zone, e, now, bigMs) {
+  const W = 300, H = 220;
+  const outer = scaled(zone, 1.5);
+  const proj = projector([outer], W, H, 10);
+  const pts = (poly) => poly.map((p) => proj(p).map((n) => n.toFixed(1)).join(',')).join(' ');
+  const [cx, cy] = proj(centroid(zone));
+  const bigEnd = e.t + bigMs, shrinking = now >= bigEnd;
+  const shrinkDur = (e.until - bigEnd) / 1000, into = Math.max(0, (now - bigEnd) / 1000);
+  window.__gasProj = proj;
+  return `<div class="card gasmap" style="border-color:${shrinking ? 'var(--coral)' : 'var(--cyan)'}">
+    <div class="row between"><p class="label ${shrinking ? 'coral' : 'cyan'}">${shrinking ? 'HOT FEET: GAS FILLING BACK IN' : 'HOT FEET: YOUR ZONE IS BIGGER'}</p>
+      <p class="label gold" data-clock="until:${shrinking ? e.until : bigEnd}"></p></div>
+    <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Map: your bigger Hot Feet zone around the normal park zone">
+      <defs><pattern id="gasp2" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#2E5C2A"></rect><rect width="4" height="4" fill="#3F7A36"></rect></pattern></defs>
+      ${shrinking ? `<polygon points="${pts(outer)}" fill="url(#gasp2)" stroke="#5EE6A8" stroke-width="2" stroke-dasharray="5 4"></polygon>` : ''}
+      <g class="${shrinking ? 'hf-shrink' : ''}" style="transform-origin:${cx.toFixed(1)}px ${cy.toFixed(1)}px;${shrinking ? `animation-duration:${shrinkDur.toFixed(1)}s;animation-delay:-${into.toFixed(1)}s` : ''}">
+        <polygon points="${pts(outer)}" fill="#15112D" stroke="#4CC9F0" stroke-width="3"></polygon></g>
+      <polygon points="${pts(zone)}" fill="none" stroke="#FFD23F" stroke-width="2" stroke-dasharray="6 5"></polygon>
+      <circle data-gasme r="6" cx="-20" cy="-20" fill="#FF6B6B" stroke="#000" stroke-width="2"></circle>
+    </svg>
+    <p class="muted">${shrinking ? 'Green gas is filling your extra space. Get back inside the gold dashed line before it closes.' : 'Blue line = your zone. Gold dashed line = normal zone. Red dot = you.'}</p></div>`;
 }

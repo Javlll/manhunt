@@ -1,6 +1,6 @@
 // Perk wheels, recruiting and the camping check. Same db API as engine.js.
-import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=12';
-export { catchCut } from './engine.js?v=12';
+import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=13';
+export { catchCut } from './engine.js?v=13';
 
 const R = (code) => `rooms/${code}`;
 const SPIN_COOLDOWN = 120000;
@@ -24,12 +24,12 @@ export const PERK = {
   sight: { name: 'SEEKER SIGHT', desc: 'See every seeker for 2 seconds.' },
   closest: { name: 'CLOSEST SEEKER', desc: 'See how far the closest seeker is.' },
   ghost: { name: 'GHOST MODE', desc: 'Block one Radar scan. You\'ll get a popup when a seeker scans.' },
-  hotfeet: { name: 'HOT FEET', desc: 'Your zone grows 50% for 1 minute, then shrinks back.' },
+  hotfeet: { name: 'HOT FEET', desc: 'Your zone grows 50% for 2 minutes. Then gas slowly fills it back to normal.' },
   exposed: { name: 'EXPOSED!', desc: 'Backfire! Seekers see your spot for 2 seconds.' },
 };
 // how long each effect lasts (ms)
 export const DUR = { radar: 10000, compass: 20000, hotcold: 30000, jingle: 6000, jammer: 60000, gas: 60000, snowed: 15000,
-  invis: 20000, sight: 2000, closest: 6000, hotfeet: 75000, exposed: 2000, campfreeze: 20000 };
+  invis: 20000, sight: 2000, closest: 6000, hotfeet: 165000, exposed: 2000, campfreeze: 20000 };
 export const GHOST_WINDOW = 5000, INVIS_MAX_FREEZE = 15000, RECRUIT_LOCK = 60000, CAMP_SEC = 60;
 const INSTANT = new Set(['nothing', 'snowed', 'exposed']);
 

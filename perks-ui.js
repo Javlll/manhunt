@@ -1,8 +1,8 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=12';
-import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=12';
-import * as FX from './fx.js?v=12';
+import * as P from './perks.js?v=13';
+import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=13';
+import * as FX from './fx.js?v=13';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -11,6 +11,7 @@ const $layer = () => document.getElementById('layer');
 const fresh = (l) => l && C.now() - l.t < 60000;
 
 // ---------- zone with Gas / Hot Feet ----------
+export const HOTFEET_BIG = 120000; // Hot Feet: 2 minutes big, then gas fills back in
 // gas closes in slowly: full size down to 75% over the first 45 seconds
 export function gasScale(e, now) { return 1 - 0.25 * Math.min(1, Math.max(0, (now - e.t) / 45000)); }
 function scalePoly(poly, f) {
@@ -25,7 +26,7 @@ export function myZone() {
   if (gas) return scalePoly(base, gasScale(gas[1], now));
   const hf = P.activeEffects(room, now, 'hotfeet').find(([, e]) => e.by === S.pid);
   if (hf) {
-    const e = hf[1], big = e.t + 60000;
+    const e = hf[1], big = e.t + HOTFEET_BIG;
     const f = now < big ? 1.5 : 1.5 - 0.5 * Math.min(1, (now - big) / (e.until - big));
     return scalePoly(base, f);
   }
@@ -120,7 +121,7 @@ export function effectBanners(st) {
           <p class="timer" style="font-size:40px" data-clock="until:${e.until}">0:20</p><button class="btn coral sm" data-act="invis-caught">SEEKER CAUGHT ME</button></div>`);
         break;
       case 'hotfeet':
-        if (e.by === me) out.push(now < e.t + 60000 ? `<div class="banner gold">HOT FEET: BIGGER ZONE ${until(e.t + 60000)}</div>` : `<div class="banner red pulse">ZONE CLOSING BACK ${until(e.until)}</div>`);
+        if (e.by === me) out.push(FX.hotFeetMapHtml(room.zone || JOINVILLE.zone, e, now, HOTFEET_BIG));
         break;
       case 'closest':
         if (e.by === me) { const n = nearest(isSeeker); out.push(`<div class="banner cyan">Closest seeker: ${n ? '~' + Math.round(n.d) + ' m' : 'no signal'}</div>`); }
