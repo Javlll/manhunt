@@ -1,8 +1,8 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=20';
-import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=20';
-import * as FX from './fx.js?v=20';
+import * as P from './perks.js?v=21';
+import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=21';
+import * as FX from './fx.js?v=21';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -80,7 +80,7 @@ export function perkCard(st, ph) {
     ? `<div class="row between"><div><p class="label cyan">YOUR PERK</p><p style="margin:4px 0 0;font-family:var(--hd);font-size:20px">${P.PERK[held].name}</p></div>
        ${held === 'ghost' ? '<span class="tag">READY</span>' : '<button class="btn cyan sm" style="width:auto" data-act="perk-use">USE</button>'}</div>`
     : `<p class="label cyan">NO PERK HELD</p>`;
-  const spinLabel = st.role === 'seeker' ? 'SQUAD SELFIE · SPIN' : 'SELFIE · SPIN';
+  const spinLabel = 'SELFIE · SPIN';
   let spinBtn;
   if (!block) spinBtn = `<button class="btn" data-act="spin">${spinLabel}</button>`;
   else if (block === 'cooldown') spinBtn = `<button class="btn ghost sm" disabled>NEXT SPIN IN <span data-clock="until:${p.nextSpinAt}"></span></button>`;
@@ -460,9 +460,9 @@ export async function perkAction(act, el) {
     case 'spin': {
       const seeker = st.role === 'seeker';
       openSelfie({
-        need: seeker ? 2 : 1,
-        title: seeker ? 'SQUAD SELFIE' : 'HIDER SELFIE',
-        sub: seeker ? 'You and a teammate, both faces in the shot. Saved to the party album.' : 'Just your face. Saved to the party album.',
+        need: 1,
+        title: seeker ? 'SEEKER SELFIE' : 'HIDER SELFIE',
+        sub: 'Just your face. Saved to the party album.',
         onOk: async (faces, photo) => {
           const r = await P.spin(db, code, S.pid);
           if (r.ok) { showReel(st.role, r.perk); savePhoto(seeker ? 'squad' : 'hider', photo, { perk: r.perk }); }
