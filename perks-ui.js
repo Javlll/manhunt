@@ -1,8 +1,8 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=11';
-import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=11';
-import * as FX from './fx.js?v=11';
+import * as P from './perks.js?v=12';
+import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=12';
+import * as FX from './fx.js?v=12';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -195,7 +195,7 @@ function revealed(k, e, title, sub) {
   const S = C.S;
   S.catFor = S.catFor || {};
   if (S.catFor[k] == null) { S.catFor[k] = (S.seen.catN || 0) % 3; S.seen.catN = (S.seen.catN || 0) + 1; try { localStorage.setItem('mh-seen', JSON.stringify(S.seen)); } catch (x) {} }
-  return { key: 'revealed' + k, cls: 'red', min: k, onShow: () => FX.play('alarm'),
+  return { key: 'revealed' + k, cls: 'red', min: k, onShow: () => FX.play('reveal'),
     html: `<div class="card redcard" style="text-align:center"><p class="label">ALERT</p><p class="big" style="font-size:36px">${title}</p>
       <div style="align-self:center">${FX.catSvg(S.catFor[k], 190)}</div><p class="label">${FX.CATS[S.catFor[k]].name} IS DISAPPOINTED IN YOU</p>
       <p class="soft">${sub}</p><p class="timer" style="font-size:36px" data-clock="until:${e.until}"></p><p class="label">TAP ANYWHERE TO SHRINK</p></div>` };

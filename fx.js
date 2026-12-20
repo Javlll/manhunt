@@ -1,5 +1,5 @@
 // Sounds, pixel cats, the "tribute caught" animation and the live gas map.
-import { centroid } from './geo.js?v=11';
+import { centroid } from './geo.js?v=12';
 
 // ---------- sound: real <audio> plays even when Web Audio is muted ----------
 const SR = 22050;
@@ -52,6 +52,7 @@ const SOUNDS = {
     return out;
   },
   alarm: () => { const out = new Float32Array(SR * 1.6); for (let k = 0; k < 4; k++) { tone(out, k * 0.4, 0.18, 880, 0.55); tone(out, k * 0.4 + 0.2, 0.18, 660, 0.55); } return out; },
+  reveal: () => { const out = new Float32Array(SR * 1.8); for (let k = 0; k < 3; k++) { tone(out, k * 0.55, 0.22, 1046, 0.6); tone(out, k * 0.55 + 0.25, 0.22, 784, 0.6); } return out; },
   ding: () => { const out = new Float32Array(SR * 0.9); tone(out, 0, 0.18, 988, 0.5); tone(out, 0.2, 0.18, 1319, 0.5); tone(out, 0.4, 0.4, 1568, 0.5); return out; },
 };
 function url(kind) { return urls[kind] || (urls[kind] = wavUrl(SOUNDS[kind]())); }
@@ -65,8 +66,8 @@ export function unlockSound() {
 let quiet = () => false;
 export function setQuiet(fn) { quiet = fn; }
 export function play(kind) {
-  // Jingle Bells and the caught cannon always play; everything else stays quiet for hiders
-  if (!A || (kind !== 'jingle' && kind !== 'cannon' && quiet())) return;
+  // Jingle Bells, the caught cannon and the reveal alarm always play; everything else stays quiet for hiders
+  if (!A || (!['jingle', 'cannon', 'reveal'].includes(kind) && quiet())) return;
   try { A.pause(); A.src = url(kind); A.currentTime = 0; A.volume = 1; A.play().catch(() => {}); } catch (e) {}
 }
 
