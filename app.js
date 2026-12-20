@@ -1,10 +1,10 @@
-import { firebaseDB, memoryDB } from './db.js?v=10';
-import * as E from './engine.js?v=10';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=10';
-import * as P from './perks.js?v=10';
-import * as PU from './perks-ui.js?v=10';
-import * as FX from './fx.js?v=10';
-import { firebaseConfig } from './firebase-config.js?v=10';
+import { firebaseDB, memoryDB } from './db.js?v=11';
+import * as E from './engine.js?v=11';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=11';
+import * as P from './perks.js?v=11';
+import * as PU from './perks-ui.js?v=11';
+import * as FX from './fx.js?v=11';
+import { firebaseConfig } from './firebase-config.js?v=11';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');

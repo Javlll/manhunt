@@ -1,5 +1,5 @@
 // Sounds, pixel cats, the "tribute caught" animation and the live gas map.
-import { centroid } from './geo.js?v=10';
+import { centroid } from './geo.js?v=11';
 
 // ---------- sound: real <audio> plays even when Web Audio is muted ----------
 const SR = 22050;
@@ -61,11 +61,12 @@ export function unlockSound() {
   unlocked = true;
   try { A.src = url('silent'); A.play().then(() => A.pause()).catch(() => { unlocked = false; }); } catch (e) { unlocked = false; }
 }
-// hiders' phones stay silent so they never give away their spot (Jingle Bells is the exception)
+// hiders' phones stay silent so they never give away their spot (Jingle Bells and the caught cannon are the exceptions)
 let quiet = () => false;
 export function setQuiet(fn) { quiet = fn; }
 export function play(kind) {
-  if (!A || (kind !== 'jingle' && quiet())) return;
+  // Jingle Bells and the caught cannon always play; everything else stays quiet for hiders
+  if (!A || (kind !== 'jingle' && kind !== 'cannon' && quiet())) return;
   try { A.pause(); A.src = url(kind); A.currentTime = 0; A.volume = 1; A.play().catch(() => {}); } catch (e) {}
 }
 

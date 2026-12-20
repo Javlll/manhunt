@@ -1,8 +1,8 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=10';
-import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=10';
-import * as FX from './fx.js?v=10';
+import * as P from './perks.js?v=11';
+import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=11';
+import * as FX from './fx.js?v=11';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
