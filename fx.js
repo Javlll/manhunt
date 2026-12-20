@@ -1,5 +1,5 @@
 // Sounds, pixel cats, the "tribute caught" animation and the live gas map.
-import { centroid } from './geo.js?v=23';
+import { centroid } from './geo.js?v=24';
 
 // ---------- sound: real <audio> plays even when Web Audio is muted ----------
 const SR = 22050;
@@ -202,4 +202,44 @@ export function hotFeetMapHtml(zone, e, now, bigMs) {
       <circle data-gasme r="6" cx="-20" cy="-20" fill="#FF6B6B" stroke="#000" stroke-width="2"></circle>
     </svg>
     <p class="muted">${shrinking ? 'Green gas is filling your extra space. Get back inside the gold dashed line before it closes.' : 'Blue line = your zone. Gold dashed line = normal zone. Red dot = you.'}</p></div>`;
+}
+
+
+// ---------- real satellite map of the park (Esri tiles drawn as plain <img>s, so it survives re-renders) ----------
+const TILE = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile';
+function wx(lng, z) { return ((lng + 180) / 360) * 256 * 2 ** z; }
+function wy(lat, z) { const s = Math.sin((lat * Math.PI) / 180); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256 * 2 ** z; }
+const escS = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// pts: [{lat,lng,name,dist}], me: {lat,lng} or null
+export function parkMapHtml({ zone, jail, pts = [], me = null, color = '#5EE6A8', W = 300, H = 300 }) {
+  const all = [...zone, ...pts, ...(me ? [me] : [])];
+  const lat0 = Math.min(...all.map((p) => p.lat)), lat1 = Math.max(...all.map((p) => p.lat));
+  const lng0 = Math.min(...all.map((p) => p.lng)), lng1 = Math.max(...all.map((p) => p.lng));
+  const pad = 26;
+  let z = 18;
+  while (z > 12 && (wx(lng1, z) - wx(lng0, z) > W - 2 * pad || wy(lat0, z) - wy(lat1, z) > H - 2 * pad)) z--;
+  const cx = (wx(lng0, z) + wx(lng1, z)) / 2, cy = (wy(lat0, z) + wy(lat1, z)) / 2;
+  const left = cx - W / 2, top = cy - H / 2;
+  const X = (p) => wx(p.lng, z) - left, Y = (p) => wy(p.lat, z) - top;
+  let tiles = '';
+  for (let tx = Math.floor(left / 256); tx <= Math.floor((left + W) / 256); tx++)
+    for (let ty = Math.floor(top / 256); ty <= Math.floor((top + H) / 256); ty++)
+      tiles += `<img src="${TILE}/${z}/${ty}/${tx}" alt="" draggable="false" style="position:absolute;left:${(tx * 256 - left).toFixed(1)}px;top:${(ty * 256 - top).toFixed(1)}px;width:256px;height:256px;max-width:none">`;
+  const mpp = (156543.03 * Math.cos((jail.lat * Math.PI) / 180)) / 2 ** z;
+  const jr = (jail.r || 20) / mpp;
+  const poly = zone.map((p) => `${X(p).toFixed(1)},${Y(p).toFixed(1)}`).join(' ');
+  const dot = (p, i) => {
+    const x = X(p), y = Y(p), right = x > W * 0.6;
+    return `<g><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="7" fill="${color}" stroke="#000" stroke-width="2.5"></circle>
+      <text x="${(right ? x - 11 : x + 11).toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="${right ? 'end' : 'start'}" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke" font-size="12" font-family="Rubik,sans-serif" font-weight="700">${escS(p.name)}${p.dist != null ? ' · ' + Math.round(p.dist) + 'm' : ''}</text></g>`;
+  };
+  const meSvg = me ? `<g><circle cx="${X(me).toFixed(1)}" cy="${Y(me).toFixed(1)}" r="8" fill="#2E86FF" stroke="#fff" stroke-width="3"></circle>
+      <text x="${X(me).toFixed(1)}" y="${(Y(me) - 13).toFixed(1)}" text-anchor="middle" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke" font-size="11" font-family="Rubik,sans-serif" font-weight="700">YOU</text></g>` : '';
+  return `<div class="parkmap" style="position:relative;width:${W}px;height:${H}px;overflow:hidden;border:3px solid #000;border-radius:10px;background:#1a2a1a;align-self:center;flex:none">${tiles}
+    <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="position:absolute;inset:0" role="img" aria-label="Satellite map of the park with ${pts.length} players marked">
+      <polygon points="${poly}" fill="rgba(255,210,63,.08)" stroke="#FFD23F" stroke-width="3"></polygon>
+      <circle cx="${X(jail).toFixed(1)}" cy="${Y(jail).toFixed(1)}" r="${Math.max(4, jr).toFixed(1)}" fill="rgba(76,201,240,.3)" stroke="#4CC9F0" stroke-width="2"></circle>
+      <text x="${X(jail).toFixed(1)}" y="${(Y(jail) + 4).toFixed(1)}" text-anchor="middle" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke" font-size="10" font-family="Rubik,sans-serif" font-weight="700">JAIL</text>
+      ${meSvg}${pts.map(dot).join('')}</svg>
+    <span style="position:absolute;right:4px;bottom:2px;font-size:9px;color:#fff;text-shadow:0 0 2px #000">Imagery © Esri</span></div>`;
 }

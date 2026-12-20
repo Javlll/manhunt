@@ -111,7 +111,7 @@ body.touring #modal,body.touring #layer{padding-bottom:90px}
 @keyframes gasin{from{transform:scale(1)}to{transform:scale(var(--gs))}}
 @media (prefers-reduced-motion:reduce){.gas-safe{animation:none}}
 .minimap .card{box-shadow:none;padding:10px}
-.minimap svg{max-width:200px !important}
+.minimap svg{max-width:none !important}
 #modal[data-min]{cursor:pointer}
 .hf-shrink{animation:hfshrink linear both}
 @keyframes hfshrink{from{transform:scale(1)}to{transform:scale(.6667)}}
@@ -165,3 +165,4 @@ body.storymode{overflow:hidden}
 .ze .leaflet-container{font:12px sans-serif}
 .ze{user-select:none;-webkit-user-select:none}
 .ze-size{display:flex;align-items:center;gap:10px;margin:6px 0}.ze-size input{flex:1;accent-color:#4CC9F0}
+.parkmap img{user-select:none;pointer-events:none}

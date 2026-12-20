@@ -1,11 +1,11 @@
-import { firebaseDB, memoryDB } from './db.js?v=23';
-import * as E from './engine.js?v=23';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=23';
-import * as P from './perks.js?v=23';
-import * as PU from './perks-ui.js?v=23';
-import * as FX from './fx.js?v=23';
-import { openZoneEditor, savedZone } from './zone-edit.js?v=23';
-import { firebaseConfig } from './firebase-config.js?v=23';
+import { firebaseDB, memoryDB } from './db.js?v=24';
+import * as E from './engine.js?v=24';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=24';
+import * as P from './perks.js?v=24';
+import * as PU from './perks-ui.js?v=24';
+import * as FX from './fx.js?v=24';
+import { openZoneEditor, savedZone } from './zone-edit.js?v=24';
+import { firebaseConfig } from './firebase-config.js?v=24';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -53,7 +53,7 @@ function toast(msg, html) { S.toast = msg || (html ? ' ' : ''); S.toastHtml = ht
 // ---------- start ----------
 async function init() {
   if (params.has('story')) {
-    const m = await import('./story.js?v=23');
+    const m = await import('./story.js?v=24');
     m.runStory({ esc, ROSTER: E.ROSTER, shrinkUrl, toast: (t) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); } });
     return;
   }
@@ -739,7 +739,7 @@ document.addEventListener('keydown', (ev) => {
 // ---------- demo mode: fake players so the screens can be tried on one phone ----------
 async function setupDemo() {
   const db = S.db, code = 'DEMO';
-  await E.createRoom(db, code, { hostName: 'Javi', uid: S.uid, zone: JOINVILLE.zone, jail: JOINVILLE.jail, settings: { hideSec: 60, seekSec: 600, perks: true } });
+  await E.createRoom(db, code, { hostName: 'Javi', uid: S.uid, zone: JOINVILLE.zone, jail: JOINVILLE.jail, settings: { hideSec: 15, seekSec: 300, perks: true, fast: true } });
   for (const n of E.ROSTER.slice(1, 10)) { await E.requestJoin(db, code, n, 'bot-' + n); await E.approve(db, code, E.pidOf(n), true); }
   await E.requestJoin(db, code, 'Stacey', 'bot-Stacey');
   S.home.code = code;

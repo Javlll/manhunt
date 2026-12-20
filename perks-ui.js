@@ -1,8 +1,8 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=23';
-import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=23';
-import * as FX from './fx.js?v=23';
+import * as P from './perks.js?v=24';
+import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=24';
+import * as FX from './fx.js?v=24';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -99,9 +99,9 @@ export function effectBanners(st) {
     if (S.minimized?.[k]) {
       if (e.type === 'radar' && st.status === 'free' && now >= e.revealAt && !e.ghosted?.[me]) out.push(revealedMini(k, e, "YOU'VE BEEN REVEALED"));
       if (e.type === 'exposed' && e.by === me) out.push(revealedMini(k, e, 'YOU GOT EXPOSED'));
-      if (e.type === 'radar' && e.by === me && now >= e.revealAt) out.push(`<div class="minimap">${radarHtml('RADAR: ALL HIDERS', dots((s2, pid) => s2.status === 'free' && !e.ghosted?.[pid]), 'var(--mint)', e.until)}</div>`);
-      if (e.type === 'sight' && e.by === me) out.push(`<div class="minimap">${radarHtml('SEEKER SIGHT', dots(isSeeker), 'var(--coral)', e.until)}</div>`);
-      if (e.type === 'exposed' && st.role === 'seeker') out.push(`<div class="minimap">${radarHtml('A HIDER GOT EXPOSED', dots((s2, pid) => pid === e.by), 'var(--mint)', e.until)}</div>`);
+      if (e.type === 'radar' && e.by === me && now >= e.revealAt) out.push(`<div class="minimap">${radarHtml('RADAR: ALL HIDERS', dots((s2, pid) => s2.status === 'free' && !e.ghosted?.[pid]), 'var(--mint)', e.until, false, true)}</div>`);
+      if (e.type === 'sight' && e.by === me) out.push(`<div class="minimap">${radarHtml('SEEKER SIGHT', dots(isSeeker), 'var(--coral)', e.until, false, true)}</div>`);
+      if (e.type === 'exposed' && st.role === 'seeker') out.push(`<div class="minimap">${radarHtml('A HIDER GOT EXPOSED', dots((s2, pid) => pid === e.by), 'var(--mint)', e.until, false, true)}</div>`);
     }
     switch (e.type) {
       case 'jammer': if (st.role === 'hider') out.push(`<div class="banner red">PERKS JAMMED ${until(e.until)}</div>`); break;
@@ -221,23 +221,15 @@ function dots(filter) {
   return { list, sig: list.map((d) => d.pid + Math.round(d.l.lat * 1e5) + Math.round(d.l.lng * 1e5)).join('') };
 }
 
-function radarHtml(title, pts, color, until, canShrink) {
-  const S = C.S, R = 120, max = 200;
-  const center = S.loc || centroid(S.room.zone || JOINVILLE.zone);
-  const items = pts.list.map((d) => {
-    const dist = distM(center, d.l), b = (bearingDeg(center, d.l) * Math.PI) / 180;
-    const r = Math.min(R - 8, (dist / max) * R);
-    const x = R + r * Math.sin(b), y = R - r * Math.cos(b);
-    return `<g><rect x="${x - 6}" y="${y - 6}" width="12" height="12" fill="${color}" stroke="#000" stroke-width="2"></rect>
-      <text x="${x > R ? x - 9 : x + 9}" y="${y + 4}" text-anchor="${x > R ? 'end' : 'start'}" fill="#F4F1FF" font-size="11" font-family="Rubik,sans-serif" font-weight="700">${C.esc(d.name)} · ${Math.round(dist)}m</text></g>`;
-  }).join('');
-  return `<div class="card" style="text-align:center"><p class="label cyan">${title}</p>
-    <svg viewBox="0 0 ${2 * R} ${2 * R}" width="100%" style="max-width:300px;align-self:center" role="img" aria-label="${pts.list.length} players shown around you">
-      <circle cx="${R}" cy="${R}" r="${R - 2}" fill="#15112D" stroke="#3A3270" stroke-width="3"></circle>
-      <circle cx="${R}" cy="${R}" r="${R / 2}" fill="none" stroke="#3A3270" stroke-dasharray="4 4"></circle>
-      <text x="${R}" y="16" text-anchor="middle" fill="#A9A3CC" font-size="11" font-family="monospace">N</text>
-      <rect x="${R - 7}" y="${R - 7}" width="14" height="14" fill="#FFD23F" stroke="#000" stroke-width="2"></rect>${items}</svg>
-    <p class="muted">${pts.list.length ? 'You are the gold square. North is up. Rings: 100 m, 200 m.' : 'Nobody has a GPS signal right now.'}</p>
+function radarHtml(title, pts, color, until, canShrink, mini) {
+  const S = C.S, room = S.room;
+  const me = S.loc ? { lat: S.loc.lat, lng: S.loc.lng } : null;
+  const list = pts.list.map((d) => ({ lat: d.l.lat, lng: d.l.lng, name: d.name, dist: me ? distM(me, d.l) : null }));
+  const hex = color.includes('coral') ? '#FF6B6B' : '#5EE6A8';
+  const W = mini ? 230 : 300, H = mini ? 230 : 320;
+  const map = FX.parkMapHtml({ zone: room.zone || JOINVILLE.zone, jail: room.jail || JOINVILLE.jail, pts: list, me, color: hex, W, H });
+  return `<div class="card" style="text-align:center"><p class="label cyan">${title}</p>${map}
+    <p class="muted">${pts.list.length ? 'Blue dot = you. Yellow line = the zone. North is up.' : 'Nobody has a GPS signal right now.'}</p>
     <p class="count" style="font-size:24px" data-clock="until:${until}"></p>${canShrink ? '<p class="label">TAP ANYWHERE TO SHRINK</p>' : ''}</div>`;
 }
 
