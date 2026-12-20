@@ -154,3 +154,13 @@ body.storymode{overflow:hidden}
 .fallen-name{margin:0;font-family:var(--hd);font-size:36px;color:#E8F4FF;text-shadow:0 0 18px rgba(140,200,255,.8)}
 .fallen-by{margin:0;color:#9FB7D9;font-size:15px}
 @media (prefers-reduced-motion:reduce){.fallen-sky,.fallen-proj,.fallen-boom,.fallen-scan{animation:none}.fallen-proj{transform:translateX(-50%)}}
+
+.ze{max-width:520px !important}
+#ze-map{height:52dvh;min-height:300px;border:3px solid #000;border-radius:10px;margin:8px 0;background:#1a1530;overflow:hidden}
+.ze-help{margin:4px 0}
+.ze-dot{width:30px;height:30px;border-radius:50%;background:#FFD23F;border:3px solid #0E0B1F;color:#0E0B1F;font:bold 12px/24px sans-serif;text-align:center;box-shadow:0 0 0 2px #FFD23F}
+.ze-dot.del{background:#FF6B6B;box-shadow:0 0 0 2px #FF6B6B}
+.ze-jail{background:#4CC9F0;color:#0E0B1F;border:3px solid #0E0B1F;border-radius:8px;font:bold 12px/20px sans-serif;text-align:center}
+.ze .btn.on{background:#4CC9F0;color:#0E0B1F}
+.ze .leaflet-container{font:12px sans-serif}
+.ze{user-select:none;-webkit-user-select:none}

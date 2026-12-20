@@ -1,10 +1,11 @@
-import { firebaseDB, memoryDB } from './db.js?v=18';
-import * as E from './engine.js?v=18';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=18';
-import * as P from './perks.js?v=18';
-import * as PU from './perks-ui.js?v=18';
-import * as FX from './fx.js?v=18';
-import { firebaseConfig } from './firebase-config.js?v=18';
+import { firebaseDB, memoryDB } from './db.js?v=19';
+import * as E from './engine.js?v=19';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=19';
+import * as P from './perks.js?v=19';
+import * as PU from './perks-ui.js?v=19';
+import * as FX from './fx.js?v=19';
+import { openZoneEditor, savedZone } from './zone-edit.js?v=19';
+import { firebaseConfig } from './firebase-config.js?v=19';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -52,7 +53,7 @@ function toast(msg, html) { S.toast = msg || (html ? ' ' : ''); S.toastHtml = ht
 // ---------- start ----------
 async function init() {
   if (params.has('story')) {
-    const m = await import('./story.js?v=18');
+    const m = await import('./story.js?v=19');
     m.runStory({ esc, ROSTER: E.ROSTER, shrinkUrl, toast: (t) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); } });
     return;
   }
@@ -538,7 +539,8 @@ function pokeChooser() {
 
 function moreMenu() {
   const hostOpts = isHost()
-    ? `<button class="btn ghost sm" data-act="set-jail">SET JAIL TO WHERE I'M STANDING</button>
+    ? `<button class="btn sm" data-act="edit-zone">EDIT ZONE &amp; JAIL ON MAP</button>
+       <button class="btn ghost sm" data-act="set-jail">SET JAIL TO WHERE I'M STANDING</button>
        <button class="btn ghost sm" data-act="add-name">ADD A NAME</button>
        <button class="btn ghost sm" data-act="release">LET SOMEONE REJOIN (NEW PHONE)</button>
        <button class="btn ghost sm" data-act="give-host">MAKE SOMEONE ELSE HOST</button>
@@ -619,7 +621,7 @@ document.addEventListener('click', async (ev) => {
         if (TOUR) { S.tourName = name; toast(`You're ${name} for this tour. Tap ▶`); break; }
         if (S.home.hosting) {
           let newCode;
-          for (let i = 0; i < 5; i++) { newCode = E.makeCode(); try { await E.createRoom(db, newCode, { hostName: name, uid: S.uid, zone: JOINVILLE.zone, jail: JOINVILLE.jail }); break; } catch (e) { newCode = null; } }
+          for (let i = 0; i < 5; i++) { newCode = E.makeCode(); try { const sz = savedZone(); await E.createRoom(db, newCode, { hostName: name, uid: S.uid, zone: sz ? sz.zone : JOINVILLE.zone, jail: sz ? sz.jail : JOINVILLE.jail }); break; } catch (e) { newCode = null; } }
           if (!newCode) throw new Error('Could not make a room, try again');
           enterRoom(newCode, E.pidOf(name));
         } else {
@@ -687,6 +689,7 @@ document.addEventListener('click', async (ev) => {
       case 'album': closeModal(); await openAlbum(code); break;
       case 'reprofile': closeModal(); askProfile(); break;
       case 'close': closeModal(); break;
+      case 'edit-zone': closeModal(); if (!S.locOn) startLocation(); await openZoneEditor(S, toast); break;
       case 'set-jail': if (!S.loc) { toast('Turn on location first'); break; } await E.setJail(db, code, { lat: S.loc.lat, lng: S.loc.lng }); closeModal(); toast('Jail moved to your spot'); break;
       case 'add-name': { const n = prompt('Name to add'); if (n && n.trim()) { await E.addRosterName(db, code, n.trim()); toast(`${n.trim()} can join now`); } closeModal(); break; }
       case 'release': chooser('WHO GOT A NEW PHONE?', 'THEY CAN PICK THEIR NAME AGAIN', Object.entries(S.room.players).filter(([p]) => p !== S.pid).map(([p, v]) => [p, v.name]), 'release-pick'); break;
