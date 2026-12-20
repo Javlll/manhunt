@@ -1,7 +1,7 @@
 // Perk wheels, recruiting and the camping check. Same db API as engine.js.
-import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=27';
-import { distM } from './geo.js?v=27';
-export { catchCut } from './engine.js?v=27';
+import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=28';
+import { distM } from './geo.js?v=28';
+export { catchCut } from './engine.js?v=28';
 
 const R = (code) => `rooms/${code}`;
 const SPIN_COOLDOWN = 120000;
@@ -13,7 +13,7 @@ export const pokeCooldown = (room) => (isFast(room) ? 10000 : POKE_COOLDOWN);
 export const campSec = (room) => (isFast(room) ? 10 : CAMP_SEC);
 
 export const SEEKER_WHEEL = [
-  ['radar', 5], ['compass', 10], ['hotcold', 15], ['jingle', 15], ['jammer', 10], ['gas', 10], ['nothing', 25], ['snowed', 10],
+  ['radar', 5], ['compass', 10], ['hotcold', 15], ['lastseen', 15], ['jingle', 15], ['jammer', 10], ['gas', 10], ['nothing', 10], ['snowed', 10],
 ];
 export const HIDER_WHEEL = [
   ['invis', 5], ['sight', 15], ['closest', 20], ['ghost', 10], ['hotfeet', 10], ['clone', 10], ['nothing', 15], ['exposed', 15],
@@ -21,6 +21,7 @@ export const HIDER_WHEEL = [
 export const PERK = {
   radar: { name: 'RADAR', desc: 'See every hider for 10 seconds. Hiders with Ghost Mode get 5 seconds to block it.' },
   compass: { name: 'COMPASS', desc: 'An arrow points to the closest hider for 20 seconds.' },
+  lastseen: { name: 'LAST SEEN', desc: 'Find out which hider moved the least in the last minute.' },
   hotcold: { name: 'HOT & COLD', desc: '30 seconds of cold to HOT as you get closer to a hider.' },
   jingle: { name: 'JINGLE BELLS', desc: 'A random hider\'s phone plays HO HO HO and flashes.' },
   jammer: { name: 'JAMMER', desc: 'Hiders can\'t spin or use perks for 1 minute. Ghost Mode still works.' },
@@ -36,7 +37,7 @@ export const PERK = {
   exposed: { name: 'EXPOSED!', desc: 'Backfire! Seekers see your spot for 2 seconds.' },
 };
 // how long each effect lasts (ms)
-export const DUR = { radar: 10000, compass: 20000, hotcold: 30000, jingle: 6000, jammer: 60000, gas: 60000, snowed: 15000,
+export const DUR = { lastseen: 10000, radar: 10000, compass: 20000, hotcold: 30000, jingle: 6000, jammer: 60000, gas: 60000, snowed: 15000,
   invis: 20000, sight: 2000, closest: 6000, hotfeet: 165000, exposed: 2000, campfreeze: 20000 };
 export const GHOST_WINDOW = 5000, INVIS_MAX_FREEZE = 15000, RECRUIT_LOCK = 60000, CAMP_SEC = 60;
 const INSTANT = new Set(['nothing', 'snowed', 'exposed']);
@@ -131,7 +132,7 @@ export async function usePerk(db, code, pid) {
   }
   const key = await addEffect(db, code, e);
   const msg = { radar: 'A seeker is scanning with Radar!', jammer: 'Perks jammed for 1 minute!', gas: 'GAS! The zone is shrinking!',
-    jingle: 'Jingle Bells! Listen for HO HO HO', invis: null, hotfeet: null, compass: null, hotcold: null, sight: null, closest: null }[held];
+    jingle: 'Jingle Bells! Listen for HO HO HO', lastseen: null, invis: null, hotfeet: null, compass: null, hotcold: null, sight: null, closest: null }[held];
   if (msg) await log(db, code, msg);
   return { ok: true, perk: held, key };
 }

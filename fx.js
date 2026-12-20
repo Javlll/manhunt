@@ -1,5 +1,5 @@
 // Sounds, pixel cats, the "tribute caught" animation and the live gas map.
-import { centroid } from './geo.js?v=27';
+import { centroid } from './geo.js?v=28';
 
 // ---------- sound: real <audio> plays even when Web Audio is muted ----------
 const SR = 22050;

@@ -1,11 +1,11 @@
-import { firebaseDB, memoryDB } from './db.js?v=27';
-import * as E from './engine.js?v=27';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=27';
-import * as P from './perks.js?v=27';
-import * as PU from './perks-ui.js?v=27';
-import * as FX from './fx.js?v=27';
-import { openZoneEditor, savedZone } from './zone-edit.js?v=27';
-import { firebaseConfig } from './firebase-config.js?v=27';
+import { firebaseDB, memoryDB } from './db.js?v=28';
+import * as E from './engine.js?v=28';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=28';
+import * as P from './perks.js?v=28';
+import * as PU from './perks-ui.js?v=28';
+import * as FX from './fx.js?v=28';
+import { openZoneEditor, savedZone } from './zone-edit.js?v=28';
+import { firebaseConfig } from './firebase-config.js?v=28';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -53,7 +53,7 @@ function toast(msg, html) { S.toast = msg || (html ? ' ' : ''); S.toastHtml = ht
 // ---------- start ----------
 async function init() {
   if (params.has('story')) {
-    const m = await import('./story.js?v=27');
+    const m = await import('./story.js?v=28');
     m.runStory({ esc, ROSTER: E.ROSTER, shrinkUrl, toast: (t) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); } });
     return;
   }
@@ -108,6 +108,7 @@ function phase() { return E.effectivePhase(S.room?.round, now()); }
 function nameOf(pid) { return S.room?.players?.[pid]?.name || S.room?.roster?.[pid] || pid; }
 
 function onRoom() {
+  PU.noteLocs(S.room);
   if (!S.room) return leaveRoom('That game was closed.');
   if (!me()) return leaveRoom('The host removed you from the game.');
   if (isHost() && !S.tickTimer) S.tickTimer = setInterval(() => E.tick(S.db, S.code).catch(() => {}), 1000);

@@ -1,8 +1,8 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=27';
-import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=27';
-import * as FX from './fx.js?v=27';
+import * as P from './perks.js?v=28';
+import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=28';
+import * as FX from './fx.js?v=28';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -133,11 +133,14 @@ export function effectBanners(st) {
       case 'closest':
         if (e.by === me) { const n = nearest(isSeeker); out.push(`<div class="banner cyan">Closest seeker: ${n ? '~' + Math.round(n.d) + ' m' : 'no signal'}</div>`); }
         break;
+      case 'lastseen':
+        if (e.by === me) out.push(lastSeenHtml(k, e));
+        break;
       case 'hotcold':
         if (e.by === me) {
           const n = nearest(isFreeHider);
-          const lab = !n ? 'NO SIGNAL' : n.d < 15 ? 'BURNING!!' : n.d < 35 ? 'HOT' : n.d < 70 ? 'WARM' : n.d < 120 ? 'COOL' : 'COLD';
-          out.push(`<div class="banner ${n && n.d < 35 ? 'red' : 'cyan'}" style="justify-content:space-between"><span style="font-family:var(--hd);font-size:22px">${lab}</span>${until(e.until)}</div>`);
+          const lab = !n ? 'NO SIGNAL' : n.d < 15 ? 'BURNING!!' : n.d < 25 ? 'HOT' : n.d < 45 ? 'WARM' : n.d < 80 ? 'COOL' : 'COLD';
+          out.push(`<div class="banner ${n && n.d < 25 ? 'red' : 'cyan'}" style="justify-content:space-between"><span style="font-family:var(--hd);font-size:22px">${lab}</span>${until(e.until)}</div>`);
         }
         break;
     }
@@ -146,6 +149,41 @@ export function effectBanners(st) {
 }
 
 // ---------- popups driven by effects (radar, compass, jingle, frozen, ghost prompt, camping) ----------
+// ---------- Last Seen: every phone keeps a short history of everyone's GPS, so the seeker's phone
+// can tell which free hider moved the least in the last 60 seconds ----------
+export function noteLocs(room) {
+  const S = C.S; if (!room?.locs) return;
+  S.locHist = S.locHist || {};
+  const cut = Date.now() - 90000;
+  for (const [pid, l] of Object.entries(room.locs)) {
+    if (!l || !l.t) continue;
+    const h = (S.locHist[pid] = (S.locHist[pid] || []).filter((x) => x.t >= cut));
+    if (!h.length || h[h.length - 1].t !== l.t) h.push({ t: l.t, lat: l.lat, lng: l.lng });
+  }
+}
+function lastSeenHtml(k, e) {
+  const S = C.S, room = S.room;
+  S.lastSeen = S.lastSeen || {};
+  if (!S.lastSeen[k]) {
+    const since = e.t - 60000, rows = [];
+    for (const [pid, st2] of Object.entries(room.state || {})) {
+      if (st2.status !== 'free' || st2.role !== 'hider') continue;
+      const h = (S.locHist?.[pid] || []).filter((x) => x.t >= since && x.t <= e.t + 2000);
+      if (h.length < 2) continue;
+      let far = 0;
+      for (const x of h) far = Math.max(far, distM(h[0], x));
+      rows.push({ pid, far, span: (h[h.length - 1].t - h[0].t) / 1000 });
+    }
+    rows.sort((a, b) => a.far - b.far);
+    S.lastSeen[k] = rows[0] ? { name: C.nameOf(rows[0].pid), far: Math.round(rows[0].far) } : { none: true };
+  }
+  const r = S.lastSeen[k];
+  return `<div class="card" style="border-color:var(--gold);text-align:center;gap:6px"><p class="label gold">LAST SEEN</p>
+    ${r.none ? '<p class="soft">Not enough GPS data yet. Nobody to report.</p>'
+      : `<p class="big" style="font-size:26px">${C.esc(r.name.toUpperCase())}</p><p class="soft" style="margin:0">barely moved in the last minute (only about ${r.far} m). They're probably hiding still.</p>`}
+    <p class="label"><span data-clock="until:${e.until}"></span></p></div>`;
+}
+
 export function effectModal(st) {
   const S = C.S, room = S.room, now = C.now(), me = S.pid;
   if (!room || !['hide', 'seek'].includes(C.phase())) return null;
@@ -256,7 +294,7 @@ async function openClonePlacer(key) {
     <button class="btn cyan" data-cl="drop">DROP CLONE</button>
     <button class="link" data-cl="back">Back to the game</button></div>`;
   let Lf = null, map = null, marker = null;
-  try { const ZE = await import('./zone-edit.js?v=27'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
+  try { const ZE = await import('./zone-edit.js?v=28'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
   const me = S.loc ? [S.loc.lat, S.loc.lng] : null;
   if (Lf && document.getElementById('cl-map')) {
     const host = document.getElementById('cl-map'); host.innerHTML = '';
