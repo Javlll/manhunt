@@ -1,9 +1,9 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=43';
-import { distM, bearingDeg, centroid, nearJail, inCampArea, zoneStatus, JOINVILLE } from './geo.js?v=43';
-import * as FX from './fx.js?v=43';
-import { nextFace } from './faces.js?v=43';
+import * as P from './perks.js?v=44';
+import { distM, bearingDeg, centroid, nearJail, inCampArea, zoneStatus, JOINVILLE } from './geo.js?v=44';
+import * as FX from './fx.js?v=44';
+import { nextFace } from './faces.js?v=44';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -57,7 +57,9 @@ function gasStrip(g, st) {
   if (st.status === 'seeker') {
     if (!g.closed) return box('cyan', `Hiders have ${left} to get inside`);
     if (!g.out.length) return box('cyan', 'No hiders stuck in the gas');
-    return box('red', `${C.esc(g.out.map((p) => C.nameOf(p)).join(', '))} ${g.out.length > 1 ? 'are' : 'is'} stuck in the gas! Go`);
+    // somebody who ran out of the park counts too, and the box says so
+    const oob = (p) => zoneStatus(C.S.room.locs[p], C.S.room.zone || JOINVILLE.zone, C.S.room.locs[p].acc) === 'out';
+    return box('red', `${C.esc(g.out.map((p) => C.nameOf(p) + (oob(p) ? ' (out of bounds)' : '')).join(', '))} ${g.out.length > 1 ? 'are' : 'is'} stuck in the gas! Go`);
   }
   return '';
 }
@@ -131,7 +133,7 @@ export function perkCard(st, ph) {
   if (!block) spinBtn = `<button class="btn" data-act="spin">${spinLabel}</button>`;
   else if (block === 'cooldown') spinBtn = `<button class="btn ghost sm" disabled>NEXT SPIN IN <span data-clock="until:${p.nextSpinAt}"></span></button>`;
   else spinBtn = `<button class="btn ghost sm" disabled>${esc(block.toUpperCase())}</button>`;
-  return out + `<div class="card dash">${heldHtml}${spinBtn}</div>`;
+  return out + `<div class="card dash">${heldHtml}${spinBtn}${C.beta() ? C.beta().rerollBtn() + C.beta().savingHtml() : ''}</div>`;
 }
 
 // adds a little x to a box. Tapping it hides the box for `ms` (Infinity = for good)
@@ -155,6 +157,7 @@ export function effectBanners(st) {
   if (campClock(st)) out.push(closable('camp' + S.campSince, `<div class="banner gold"><span>You're in the jail area. Camping check in ${until(now + S.campSince + P.campSec(room) * 1000 - Date.now())}</span></div>`, Infinity));
   if (S.campWarn && S.minimized?.[S.campWarn.k]) out.push(`<div class="card" style="border-color:var(--gold);gap:8px"><div class="row between"><p class="label gold">LEAVE THE JAIL AREA</p><p class="label gold"><span data-clock="until:${now + (S.campWarn.end - Date.now())}"></span></p></div>
     <div class="grid2"><button class="btn mint sm" data-act="camp-ok">ALL GOOD</button><button class="btn coral sm" data-act="camp-red">DOING MY OWN THING</button></div></div>`);
+  const gi = gasInfo();
   for (const [k, e] of P.activeEffects(room, now)) {
     const from = out.length;
     if (S.minimized?.[k]) {
@@ -167,7 +170,7 @@ export function effectBanners(st) {
     switch (e.type) {
       case 'jammer': if (st.role === 'hider') out.push(`<div class="card jam"><p class="label">A SEEKER USED JAMMER</p><p class="big">PERKS JAMMED</p><p class="timer" data-clock="until:${e.until}"></p><p class="soft">You can't spin or use perks until this runs out. You can still free people from jail.</p></div>`); break;
       case 'leftzone': if (st.role === 'seeker' && e.by !== me) out.push(`<div class="banner red pulse">${C.esc(C.nameOf(e.by))} LEFT THE ZONE! Their spot shows up if they're not back in 30 s</div>`); break;
-      case 'outzone': if (st.role === 'seeker' && e.by !== me) out.push(`<div class="minimap">${radarHtml(`${C.esc(C.nameOf(e.by).toUpperCase())} IS OUT OF THE ZONE`, dots((s2, pid) => pid === e.by), 'var(--mint)', e.until, false, true)}</div>`); break;
+      case 'outzone': if (st.role === 'seeker' && e.by !== me && !(gi?.closed && gi.out.includes(e.by))) out.push(`<div class="minimap">${radarHtml(`${C.esc(C.nameOf(e.by).toUpperCase())} IS OUT OF THE ZONE`, dots((s2, pid) => pid === e.by), 'var(--mint)', e.until, false, true)}</div>`); break;
       case 'gas': out.push(FX.gasMapHtml(room.zone || JOINVILLE.zone, e.until, (now - e.t) / 1000, GAS_TO, { jail: room.jail || JOINVILLE.jail, strip: gasStrip(gasInfo(), st), seeker: st.status === 'seeker' })); break;
       case 'snowed': if (e.by !== me && st.role === 'hider') out.push(`<div class="banner cyan">A seeker is Snowed In! ${until(e.until)}</div>`); break;
       case 'campfreeze':
@@ -392,7 +395,7 @@ async function openClonePlacer(key) {
     <button class="btn cyan" data-cl="drop">DROP CLONE</button>
     <button class="link" data-cl="back">Back to the game</button></div>`;
   let Lf = null, map = null, marker = null;
-  try { const ZE = await import('./zone-edit.js?v=43'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
+  try { const ZE = await import('./zone-edit.js?v=44'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
   const me = S.loc ? [S.loc.lat, S.loc.lng] : null;
   if (Lf && document.getElementById('cl-map')) {
     const host = document.getElementById('cl-map'); host.innerHTML = '';
@@ -486,7 +489,7 @@ export function updateCompass() {
   distEl.textContent = `~${Math.round(n.d)} M`;
   tip.textContent = `Hider is ${dirName(n.bearing)} of you. ${heading == null ? 'Your phone is not turning the arrow, so the top of the dial is north.' : 'Hold your phone flat and follow the arrow.'}`;
 }
-const dirName = (b) => ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(b / 45) % 8];
+export const dirName = (b) => ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(b / 45) % 8];
 
 // iPhones only allow the motion prompt straight from a tap, and ask again after every fresh open.
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; };
@@ -561,7 +564,7 @@ export function perkLoop(st) {
     if (left <= 1300 && n && n.d < 15) { lastHold = Date.now(); P.holdInvis(S.db, S.code, inv[0]).catch(() => {}); }
   }
   // out of zone (free hiders, seeking): tell seekers now, show them the spot after 30 s, again every 30 s
-  if (C.phase() === 'seek' && st.role === 'hider' && st.status === 'free' && S.loc && Date.now() - S.locT < 15000 && S.zone === 'out') {
+  if (C.phase() === 'seek' && st.role === 'hider' && st.status === 'free' && S.loc && Date.now() - S.locT < 60000 && S.zone === 'out') {
     if (!S.outSince) { S.outSince = Date.now(); S.outPing = 0; P.leftZone(S.db, S.code, S.pid).catch(() => {}); if (navigator.vibrate) navigator.vibrate([300, 100, 300]); }
     else if (Date.now() - S.outSince >= P.OUT_GRACE && Date.now() - (S.outPing || 0) >= P.OUT_GRACE) { S.outPing = Date.now(); P.outZonePing(S.db, S.code, S.pid).catch(() => {}); }
   } else if (S.zone !== 'out' || st.status !== 'free') { S.outSince = null; S.outPing = 0; }
@@ -595,6 +598,7 @@ function loadDetector() {
   })();
   return detectorP;
 }
+export const faceDetector = () => loadDetector();
 export function preloadDetector() { loadDetector().catch(() => {}); }
 
 function shrink(src, max, q) {
@@ -707,7 +711,8 @@ export function showReel(role, perk) {
   L.innerHTML = `<div class="card" style="text-align:center"><p class="label cyan">SELFIE ACCEPTED</p><p class="big" style="color:var(--gold)">PERK SPIN</p>
     <div style="height:76px;background:var(--gold);color:var(--bg);border:3px solid #000;border-radius:10px;box-shadow:0 0 0 4px var(--coral);display:flex;align-items:center;justify-content:center"><span data-reel style="font-family:var(--hd);font-size:30px">...</span></div>
     <div data-result hidden class="card dash"><p class="label cyan">YOU GOT</p><p style="margin:0;font-family:var(--hd);font-size:22px">${P.PERK[perk].name}</p><p class="soft">${P.PERK[perk].desc}</p></div>
-    <button class="btn" data-sel="ok" hidden>${perk === 'nothing' || perk === 'snowed' || perk === 'exposed' ? 'OK' : 'KEEP IT'}</button></div>`;
+    <button class="btn" data-sel="ok" hidden>${perk === 'nothing' || perk === 'snowed' || perk === 'exposed' ? 'OK' : 'KEEP IT'}</button>
+    <div data-again hidden style="display:contents"></div></div>`;
   const reel = L.querySelector('[data-reel]');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let i = 0, ticks = reduce ? 0 : 16;
@@ -716,10 +721,12 @@ export function showReel(role, perk) {
     if (ticks-- > 0) { reel.textContent = names[i++ % names.length]; C.beep(1, 400 + (i % 4) * 80); setTimeout(step, 70 + (16 - ticks) * 12); return; }
     reel.textContent = P.PERK[perk].name;
     L.querySelector('[data-result]').hidden = false; L.querySelector('[data-sel="ok"]').hidden = false;
+    // beta rooms only: don't like it? re-roll with a confession video
+    if (C.beta?.()) setTimeout(() => { const el = L.querySelector('[data-again]'); if (el) { el.innerHTML = C.beta().rerollBtn(); el.hidden = false; } }, 350);
     C.beep(perk === 'nothing' || perk === 'snowed' || perk === 'exposed' ? 1 : 3, perk === 'snowed' || perk === 'exposed' ? 220 : 990);
   };
   step();
-  L.onclick = (ev) => { if (ev.target.closest('[data-sel="ok"]')) { L.hidden = true; L.innerHTML = ''; } };
+  L.onclick = (ev) => { if (ev.target.closest('[data-sel="ok"], [data-act="reroll"]')) { L.onclick = null; L.hidden = true; L.innerHTML = ''; } };
 }
 
 // ---------- taps ----------

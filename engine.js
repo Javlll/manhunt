@@ -1,7 +1,7 @@
 // Manhunt Live game engine. Every rule lives here, written against the small db API
 // in db.js, so phones and the simulation run exactly the same code.
 
-import { nearJail, JOINVILLE } from './geo.js?v=43';
+import { nearJail, JOINVILLE } from './geo.js?v=44';
 
 export const ROSTER = ['Javi', 'Jeran', 'Michelle', 'Alisson', 'Tall Brian', 'Short Brian',
   'Esiake', 'Miles', 'Massion', 'Tami', 'Stacey'];
@@ -26,7 +26,7 @@ export function makeCode(rng = Math.random) {
 }
 
 // ---------- room + joining ----------
-export async function createRoom(db, code, { hostName, uid, zone, jail, settings } = {}) {
+export async function createRoom(db, code, { hostName, uid, zone, jail, start, settings } = {}) {
   const hostPid = pidOf(hostName);
   const room = {
     createdAt: db.now(),
@@ -36,6 +36,7 @@ export async function createRoom(db, code, { hostName, uid, zone, jail, settings
     round: { n: 0, phase: 'lobby' },
     zone: zone || null,
     jail: jail || null,
+    start: start || null,
     players: { [hostPid]: { name: hostName, uid: uid || 'host', approved: true, playing: true, joinedAt: db.now() } },
   };
   const res = await db.tx(R(code), (cur) => (cur ? undefined : room));
@@ -84,6 +85,7 @@ export async function transferHost(db, code, pid) {
 
 export async function setAvatar(db, code, pid, img) { await db.set(`${R(code)}/avatars/${pid}`, img); }
 export async function setJail(db, code, point) { await db.set(`${R(code)}/jail`, point); }
+export async function setStart(db, code, point) { await db.set(`${R(code)}/start`, point); }
 export const BOT = { pid: 'testbot', name: 'Test Bot' };
 export async function addBot(db, code) { await db.set(`${R(code)}/players/${BOT.pid}`, { name: BOT.name, uid: 'bot', bot: true, approved: true, playing: true, joinedAt: db.now() }); }
 export async function removeBot(db, code) { await db.remove(`${R(code)}/players/${BOT.pid}`); }
@@ -239,7 +241,7 @@ export async function answerCatch(db, code, hiderPid, yes, how = 'hider') {
   await db.tx(`${R(code)}/state/${hiderPid}`, (st) => {
     if (!st || st.status !== 'free') return undefined;
     jailed = true;
-    return { ...st, status: 'jail', caughtAt: now, caughtBy: seeker,
+    return { ...st, status: 'jail', caughtAt: now, caughtBy: seeker, pleaded: null,
       freeMs: (st.freeMs || 0) + Math.max(0, now - st.freeSince), freeSince: null };
   });
   if (!jailed) return true;

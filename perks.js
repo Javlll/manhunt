@@ -1,7 +1,7 @@
 // Perk wheels, recruiting and the camping check. Same db API as engine.js.
-import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=43';
-import { distM } from './geo.js?v=43';
-export { catchCut } from './engine.js?v=43';
+import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=44';
+import { distM } from './geo.js?v=44';
+export { catchCut } from './engine.js?v=44';
 
 const R = (code) => `rooms/${code}`;
 const SPIN_COOLDOWN = 120000;
@@ -106,6 +106,63 @@ export async function spin(db, code, pid, rng = Math.random) {
     await log(db, code, perk === 'snowed' ? 'A seeker got Snowed In!' : 'A hider got Exposed!');
   }
   return { ok: true, perk };
+}
+
+// ---------- BETA: re-roll a perk you don't like, paid for with a confession video. 2 per round, 1 minute apart ----------
+export const REROLLS = 2;
+export const rerollCooldown = (room) => (isFast(room) ? 15000 : 60000);
+export function rerollInfo(room, pid, now) {
+  const p = room?.perks?.[pid] || {}, st = room?.state?.[pid];
+  const left = REROLLS - (p.rerolls || 0), readyAt = p.rerollAt ? p.rerollAt + rerollCooldown(room) : 0;
+  let why = '';
+  if (!room?.settings?.beta || !room?.settings?.perks) why = 'Re-rolls are off';
+  else if (effectivePhase(room.round, now) !== 'seek') why = 'Only while seeking';
+  else if (!st || !['seeker', 'free'].includes(st.status)) why = 'Not right now';
+  else if (!p.last) why = 'Spin first';
+  else if (left <= 0) why = 'No re-rolls left this round';
+  else if (st.role === 'hider' && isJammed(room, now)) why = 'Perks jammed!';
+  else if (now < readyAt) why = 'cooldown';
+  return { left: Math.max(0, left), readyAt, why };
+}
+export async function reroll(db, code, pid, rng = Math.random) {
+  const room = await db.get(R(code)), now = db.now(), info = rerollInfo(room, pid, now);
+  if (info.why) return { ok: false, reason: info.why === 'cooldown' ? 'Wait a minute between re-rolls' : info.why };
+  const cur0 = room.perks[pid], role = room.state[pid].role;
+  // never the same perk twice in a row, that would be a wasted video
+  const pool = spinPool(wheelFor(room, role), cur0.hist || []).filter(([k]) => k !== cur0.last);
+  const perk = pick(pool, rng);
+  const res = await db.tx(`${R(code)}/perks/${pid}`, (c) => {
+    if (!c || (c.rerolls || 0) !== (cur0.rerolls || 0)) return undefined;
+    return { ...c, held: INSTANT.has(perk) ? null : perk, last: perk, rerolls: (c.rerolls || 0) + 1, rerollAt: now, hist: [...(c.hist || []), perk].slice(-12) };
+  });
+  if (!res.committed) return { ok: false, reason: 'Already re-rolled' };
+  if (perk === 'snowed' || perk === 'exposed') {
+    await addEffect(db, code, { type: perk, by: pid, t: now, until: now + DUR[perk] });
+    await bump(db, code, pid, { unlucky: 1 });
+    await log(db, code, perk === 'snowed' ? 'A seeker got Snowed In!' : 'A hider got Exposed!');
+  }
+  return { ok: true, perk, left: REROLLS - (cur0.rerolls || 0) - 1 };
+}
+// ---------- BETA: plead your case from jail. One try per jail visit, 5% chance to walk ----------
+export const JAIL_ODDS = 0.05;
+export function pleaInfo(room, pid, now) {
+  const st = room?.state?.[pid];
+  if (!room?.settings?.beta || effectivePhase(room.round, now) !== 'seek' || st?.status !== 'jail') return 'Not right now';
+  if (st.pleaded) return 'One try per jail visit';
+  if (jailLock(room, now)) return 'Jail is locked while they recruit';
+  return '';
+}
+export async function pleadCase(db, code, pid, rng = Math.random) {
+  const room = await db.get(R(code)), now = db.now(), why = pleaInfo(room, pid, now);
+  if (why) return { ok: false, reason: why };
+  const free = rng() < JAIL_ODDS;
+  const res = await db.tx(`${R(code)}/state/${pid}`, (st) => {
+    if (!st || st.status !== 'jail' || st.pleaded) return undefined;
+    return free ? { ...st, status: 'free', freeSince: now, caughtAt: null, caughtBy: null, pleaded: null } : { ...st, pleaded: true };
+  });
+  if (!res.committed) return { ok: false, reason: 'Not in jail anymore' };
+  if (free) await log(db, code, `${(await db.get(`${R(code)}/players/${pid}/name`)) || pid} talked their way out of jail!`);
+  return { ok: true, free };
 }
 
 async function addEffect(db, code, e) { return db.push(`${R(code)}/effects`, e); }

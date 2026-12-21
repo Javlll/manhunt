@@ -32,6 +32,8 @@ export const JOINVILLE = {
          { lat: 37.565602, lng: -122.294959 }, { lat: 37.565933, lng: -122.294978 }, { lat: 37.565925, lng: -122.294254 },
          { lat: 37.566333, lng: -122.294083 }, { lat: 37.566769, lng: -122.294354 }],
   jail: { lat: 37.566677, lng: -122.293632, r: 13 },
+  // the play structure (Joinville Park Playground on OpenStreetMap, nudged onto the structure in the satellite photo)
+  start: { lat: 37.566099, lng: -122.292884 },
   noGo: [px(300, 1460), px(560, 1460), px(560, 1890), px(300, 1890)], // swim center building
 };
 
@@ -40,6 +42,8 @@ export const JOINVILLE = {
 try {
   const saved = typeof localStorage !== 'undefined' && JSON.parse(localStorage.getItem('mh-zone') || 'null');
   if (saved && saved.zone?.length >= 3 && saved.jail) { JOINVILLE.zone = saved.zone; JOINVILLE.jail = saved.jail; }
+  const st = typeof localStorage !== 'undefined' && JSON.parse(localStorage.getItem('mh-start') || 'null');
+  if (st && st.lat) JOINVILLE.start = st;
 } catch (e) {}
 
 // The no-camping area (the yellow infield Javi marked around the jail), in meters east/north of the jail.

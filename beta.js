@@ -1,0 +1,271 @@
+// BETA ONLY. Loaded when a room was made with the ?beta=1 link (or for the ?reel=CODE page).
+// The party game never loads this file. Confession Cam -> re-roll a perk, or plead your way out of jail.
+import * as P from './perks.js?v=44';
+import * as FX from './fx.js?v=44';
+import { question, dare } from './confess.js?v=44';
+
+let C; // { S, esc, nameOf, now, render, toast, beep, phase, isHost, showReel, faceDetector }
+export function initBeta(ctx) { C = ctx; if (!timer) timer = setInterval(() => flush(), 15000); flush(); }
+const $L = () => document.getElementById('layer');
+const MAX_S = 20, MIN_S = 3;
+export const clipRoom = (code) => `rooms/${code}clip`; // its own spot in the database, so the live game never downloads videos
+
+// ---------- buttons that plug into the game ----------
+export function rerollBtn() {
+  const S = C.S, i = P.rerollInfo(S.room, S.pid, C.now());
+  if (['Re-rolls are off', 'Spin first', 'Not right now', 'Only while seeking'].includes(i.why)) return '';
+  const left = `${i.left} LEFT`;
+  if (!i.why) return `<button class="btn ghost sm" data-act="reroll">RE-ROLL WITH A VIDEO · ${left}</button>`;
+  if (i.why === 'cooldown') return `<button class="btn ghost sm" disabled>RE-ROLL IN <span data-clock="until:${i.readyAt}"></span> · ${left}</button>`;
+  return `<button class="btn ghost sm" disabled>${C.esc(i.why.toUpperCase())}</button>`;
+}
+export function jailBtn() {
+  const S = C.S, why = P.pleaInfo(S.room, S.pid, C.now());
+  if (!why) return '<button class="btn" data-act="plead">PLEAD YOUR CASE ON VIDEO</button><p class="muted" style="text-align:center;margin:0">Beta. 5% chance you walk free. One try per jail visit.</p>';
+  if (why === 'Not right now') return '';
+  return `<button class="btn ghost sm" disabled>${C.esc(why.toUpperCase())}</button>`;
+}
+export function savingHtml() { return pending ? `<p class="label gold" style="text-align:center">SAVING ${pending} VIDEO${pending > 1 ? 'S' : ''}. KEEP THE APP OPEN</p>` : ''; }
+export function lobbyCard() {
+  return `<div class="card" style="border-color:var(--gold)"><p class="label gold">BETA ROOM · NOT THE PARTY GAME</p>
+    <p class="soft">Extra stuff that's on here: re-roll a perk with a confession video, plead your case from jail, and the highlight reel.</p>
+    ${savingHtml()}${C.isHost() && (C.S.room.round?.n || 0) > 0 ? '<button class="btn cyan" data-act="play-reel">PLAY THE HIGHLIGHT REEL</button>' : ''}</div>`;
+}
+export async function action(act) {
+  const S = C.S;
+  if (act === 'reroll') { startReroll(); return true; }
+  if (act === 'plead') { startPlea(); return true; }
+  if (act === 'play-reel') { openReel(S.db, S.code); return true; }
+  return false;
+}
+function startReroll() {
+  const S = C.S, i = P.rerollInfo(S.room, S.pid, C.now());
+  if (i.why) { C.toast(i.why === 'cooldown' ? 'Wait a minute between re-rolls' : i.why); return; }
+  const role = S.room.state[S.pid].role, rescued = role === 'hider' && Object.values(S.room.freedBy || {}).includes(S.pid);
+  confess({ role, rescued, kind: 'reroll', title: 'RE-ROLL YOUR PERK', onDone: async () => {
+    const r = await P.reroll(S.db, S.code, S.pid);
+    if (r.ok) C.showReel(role, r.perk); else C.toast(`${r.reason}. Your video still made the reel`);
+  } });
+}
+function startPlea() {
+  const S = C.S, why = P.pleaInfo(S.room, S.pid, C.now());
+  if (why) { C.toast(why); return; }
+  confess({ role: 'jail', kind: 'jail', title: 'PLEAD YOUR CASE', onDone: async () => {
+    const r = await P.pleadCase(S.db, S.code, S.pid);
+    if (!r.ok) { C.toast(`${r.reason}. Your video still made the reel`); return; }
+    verdict(r.free);
+  } });
+}
+function verdict(free) {
+  const L = $L();
+  L.hidden = false; L.classList.remove('ringlight');
+  L.innerHTML = '<div class="card" style="text-align:center"><p class="label gold">THE JURY IS THINKING</p><p class="count" data-j>...</p></div>';
+  setTimeout(() => {
+    if (!L.querySelector('[data-j]')) return;
+    if (free) { C.beep(4, 1200); }
+    L.innerHTML = free
+      ? '<div class="card" style="text-align:center;border-color:var(--mint)"><p class="label mint">THE JURY BOUGHT IT</p><p class="big" style="font-size:44px;color:var(--mint)">YOU\'RE FREE!</p><p class="soft">That was the 5%. RUN!</p><button class="btn mint" data-j-ok>GO</button></div>'
+      : '<div class="card" style="text-align:center;border-color:var(--coral)"><p class="label coral">THE JURY LAUGHED</p><p class="big" style="font-size:44px;color:var(--coral)">DENIED</p><p class="soft">Back to jail. You get another try if you get caught again.</p><button class="btn" data-j-ok>FINE</button></div>';
+    L.onclick = (ev) => { if (ev.target.closest('[data-j-ok]')) { L.onclick = null; L.hidden = true; L.innerHTML = ''; C.render(); } };
+  }, 2200);
+}
+
+// ---------- Confession Cam ----------
+const MIMES = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'];
+function confess({ role, rescued, kind, title, onDone }) {
+  const S = C.S, L = $L(), esc = C.esc, round = S.room?.round?.n || 0;
+  const opt = { question: question(role, rescued), dare: null };
+  let type = 'question', stream = null, rec = null, tick = null, url = null, dead = false;
+  const stopCam = () => { clearInterval(tick); stream?.getTracks().forEach((t) => t.stop()); stream = null; };
+  const close = () => { dead = true; stopCam(); if (url) URL.revokeObjectURL(url); L.onclick = null; L.hidden = true; L.innerHTML = ''; L.classList.remove('ringlight'); C.render(); };
+  const head = `<p class="label gold">CONFESSION CAM · BETA</p>`;
+
+  function slide() {
+    L.hidden = false; L.classList.remove('ringlight');
+    L.innerHTML = `<div class="card" style="text-align:center;border-color:var(--gold)">${head}<p class="label">${title} · ${type === 'dare' ? 'DARE' : 'QUESTION'}</p>
+      <p class="big face-txt">${esc(opt[type])}</p>
+      <p class="soft">Record yourself, face in it, ${MAX_S} seconds max. Nobody sees it until the highlight reel.</p>
+      <button class="btn" data-cc="cam">OPEN THE CAMERA</button>
+      <button class="btn ghost sm" data-cc="swap">${type === 'dare' ? 'BACK TO THE QUESTION' : 'GIVE ME A DARE INSTEAD'}</button><button class="link" data-cc="cancel">Never mind</button></div>`;
+  }
+  async function cam() {
+    L.classList.toggle('ringlight', S.seen.flash !== false);
+    L.innerHTML = `<div class="card selfie" style="text-align:center"><p class="facebar">${esc(opt[type])}</p>
+      <video playsinline muted autoplay class="cc-video" style="transform:scaleX(-1)"></video><p class="label gold" data-cc-msg>STARTING CAMERA...</p>
+      <button class="btn coral" data-cc="rec" disabled>RECORD</button><button class="link" data-cc="cancel">Cancel</button></div>`;
+    const v = L.querySelector('video'), msg = L.querySelector('[data-cc-msg]'), b = L.querySelector('[data-cc="rec"]');
+    if (typeof MediaRecorder === 'undefined') { msg.textContent = "THIS PHONE CAN'T RECORD VIDEO IN THE BROWSER. UPDATE IT FIRST"; return; }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 640 }, frameRate: { ideal: 24, max: 30 } }, audio: true });
+    } catch (e) { msg.textContent = 'ALLOW THE CAMERA AND MICROPHONE, THEN TRY AGAIN'; b.disabled = false; b.textContent = 'TRY AGAIN'; b.dataset.cc = 'cam'; return; }
+    if (dead) { stopCam(); return; }
+    v.srcObject = stream; b.disabled = false; msg.textContent = 'FACE IN THE SHOT, THEN HIT RECORD';
+  }
+  function record() {
+    const v = L.querySelector('video'), msg = L.querySelector('[data-cc-msg]'), b = L.querySelector('[data-cc="rec"]');
+    const mime = MIMES.find((m) => { try { return MediaRecorder.isTypeSupported(m); } catch (e) { return false; } });
+    const parts = [], t0 = Date.now();
+    let face = null; // null = the face check never loaded, so don't nag
+    rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), videoBitsPerSecond: 700000, audioBitsPerSecond: 64000 });
+    rec.ondataavailable = (e) => { if (e.data?.size) parts.push(e.data); };
+    rec.onstop = () => {
+      clearInterval(tick);
+      const dur = Math.min(MAX_S, (Date.now() - t0) / 1000), blob = new Blob(parts, { type: (rec.mimeType || mime || 'video/mp4').split(';')[0] });
+      stopCam();
+      if (dead) return;
+      if (!blob.size) { C.toast('That did not record. Try again'); slide(); return; }
+      review(blob, dur, face === false);
+    };
+    rec.start();
+    b.dataset.cc = 'stop'; b.disabled = true;
+    const canvas = document.createElement('canvas');
+    let det = null; C.faceDetector().then((d) => { det = d; }).catch(() => {});
+    let n = 0;
+    tick = setInterval(() => {
+      const el = (Date.now() - t0) / 1000;
+      b.disabled = el < MIN_S; b.textContent = `STOP · ${Math.max(0, Math.ceil(MAX_S - el))}`;
+      msg.textContent = '● RECORDING';
+      if (det && ++n % 5 === 0 && face !== true && v.videoWidth) {
+        try { canvas.width = v.videoWidth; canvas.height = v.videoHeight; canvas.getContext('2d').drawImage(v, 0, 0); face = det.detect(canvas).detections.length > 0; } catch (e) {}
+      }
+      if (el >= MAX_S && rec.state === 'recording') rec.stop();
+    }, 250);
+  }
+  function review(blob, dur, noFace) {
+    url = URL.createObjectURL(blob);
+    L.classList.remove('ringlight');
+    L.innerHTML = `<div class="card" style="text-align:center">${head}<p class="facebar">${esc(opt[type])}</p>
+      <video playsinline muted autoplay loop class="cc-video" src="${url}"></video>
+      ${noFace ? '<p class="soft" style="color:var(--gold)">We didn\'t see your face in that one.</p>' : '<p class="muted">Muted here so you don\'t give yourself away.</p>'}
+      <div class="grid2"><button class="btn ghost" data-cc="again">DO IT OVER</button><button class="btn mint" data-cc="use">USE IT</button></div></div>`;
+    review.done = async () => {
+      const id = 'c' + C.now().toString(36) + Math.random().toString(36).slice(2, 7);
+      await keep({ id, code: S.code, blob, meta: { by: S.pid, name: C.nameOf(S.pid), role, round, kind, type, q: opt[type], t: C.now(), dur: Math.round(dur * 10) / 10, mime: blob.type || 'video/mp4', size: blob.size } });
+      close(); flush(); await onDone();
+    };
+  }
+  L.onclick = async (ev) => {
+    const b = ev.target.closest('[data-cc]'); if (!b || b.disabled) return;
+    const a = b.dataset.cc;
+    if (a === 'cancel') { if (rec?.state === 'recording') { dead = true; rec.stop(); } close(); }
+    if (a === 'swap') { type = type === 'dare' ? 'question' : 'dare'; if (!opt.dare) opt.dare = dare(role); slide(); }
+    if (a === 'cam') cam();
+    if (a === 'rec') record();
+    if (a === 'stop' && rec?.state === 'recording') rec.stop();
+    if (a === 'again') { if (url) { URL.revokeObjectURL(url); url = null; } cam(); }
+    if (a === 'use') { b.disabled = true; b.textContent = 'SAVING...'; await review.done(); }
+  };
+  slide();
+}
+
+// ---------- saving: every video sits on the phone first, then uploads in small pieces in the background,
+// so GPS and catches keep flowing and a dead spot can't lose it ----------
+let timer = null, busy = false, pending = 0;
+const memClips = new Map();
+function idb() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('mh-clips', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('clips', { keyPath: 'id' });
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function store(mode, fn) { const d = await idb(); return new Promise((res, rej) => { const t = d.transaction('clips', mode), q = fn(t.objectStore('clips')); t.oncomplete = () => { d.close(); res(q?.result); }; t.onerror = () => { d.close(); rej(t.error); }; }); }
+async function keep(c) { pending++; memClips.set(c.id, c); try { const buf = await c.blob.arrayBuffer(); await store('readwrite', (s) => s.put({ id: c.id, code: c.code, meta: c.meta, buf })); } catch (e) {} }
+async function waiting() {
+  let list = [];
+  try { list = (await store('readonly', (s) => s.getAll())) || []; } catch (e) {}
+  const all = new Map([...memClips].map(([id, c]) => [id, c]));
+  for (const c of list) if (!all.has(c.id)) all.set(c.id, { ...c, blob: new Blob([c.buf], { type: c.meta.mime }) });
+  return [...all.values()];
+}
+const b64 = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1] || ''); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
+const PIECE = 120000;
+export async function flush() {
+  if (busy || !C) return;
+  busy = true;
+  try {
+    const list = await waiting();
+    if (pending !== list.length) { pending = list.length; C.render(); }
+    for (const c of list) {
+      const s = await b64(c.blob), n = Math.ceil(s.length / PIECE), base = clipRoom(c.code);
+      for (let i = 0; i < n; i++) await C.S.db.set(`${base}/data/${c.id}/${i}`, s.slice(i * PIECE, (i + 1) * PIECE));
+      await C.S.db.set(`${base}/meta/${c.id}`, { ...c.meta, n });
+      memClips.delete(c.id);
+      try { await store('readwrite', (st) => st.delete(c.id)); } catch (e) {}
+      pending = Math.max(0, pending - 1); C.render();
+    }
+  } catch (e) { /* no signal: the timer tries again */ } finally { busy = false; }
+}
+
+// ---------- highlight reel: every photo and video, all rounds in order ----------
+const WHAT = { reroll: 'RE-ROLL CONFESSION', jail: 'PLEADING FROM JAIL', profile: 'PROFILE PIC', squad: 'SEEKER SELFIE', hider: 'HIDER SELFIE', recruit: 'RECRUIT SELFIE' };
+export async function reelItems(db, code) {
+  const [ph, cl] = await Promise.all([db.get(`photos/${code}`), db.get(`${clipRoom(code)}/meta`)]);
+  const items = [...Object.entries(ph || {}).map(([k, v]) => ({ k, media: 'photo', cap: v.face ? `${v.emo || ''} ${v.face}` : '', ...v })),
+    ...Object.entries(cl || {}).map(([k, v]) => ({ k, media: 'clip', cap: v.q, ...v }))].sort((a, b) => (a.round || 0) - (b.round || 0) || a.t - b.t);
+  const out = []; let r = null;
+  for (const it of items) { if ((it.round || 0) !== r) { r = it.round || 0; out.push({ media: 'title', text: r ? `ROUND ${r}` : 'THE CAST' }); } out.push(it); }
+  return out;
+}
+export async function openReel(db, code, onClose, locked) {
+  const L = $L(), esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  let items = [], i = -1, timerId = null, paused = false, dead = false, wake = null, run = 0;
+  const urls = new Map();
+  L.hidden = false; L.classList.remove('ringlight');
+  L.innerHTML = `<div class="reel"><div class="reel-stage"><video playsinline hidden></video><img alt="" hidden><div class="reel-title"></div></div>
+    <div class="reel-cap" hidden></div><div class="reel-bar"><i></i></div><button class="reel-x" data-r="close" aria-label="Close">&#10005;</button></div>`;
+  const v = L.querySelector('video'), im = L.querySelector('img'), ti = L.querySelector('.reel-title'), cap = L.querySelector('.reel-cap'), bar = L.querySelector('.reel-bar i');
+  const close = () => { dead = true; clearTimeout(timerId); v.pause(); urls.forEach((u) => URL.revokeObjectURL(u)); wake?.release?.().catch(() => {}); L.onclick = null; L.hidden = true; L.innerHTML = ''; onClose?.(); };
+  const message = (html) => { v.hidden = true; im.hidden = true; cap.hidden = true; ti.hidden = false; ti.innerHTML = html; };
+  async function clipUrl(it) {
+    if (urls.has(it.k)) return urls.get(it.k);
+    const d = await db.get(`${clipRoom(code)}/data/${it.k}`), parts = Array.isArray(d) ? d : Object.keys(d || {}).sort((a, b) => a - b).map((k) => d[k]);
+    if (!parts.length) throw new Error('missing');
+    const bin = atob(parts.join('')), u8 = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
+    const u = URL.createObjectURL(new Blob([u8], { type: it.mime || 'video/mp4' })); urls.set(it.k, u); return u;
+  }
+  const next = () => show(i + 1), later = (ms) => { clearTimeout(timerId); timerId = setTimeout(next, ms); };
+  async function show(n) {
+    if (dead) return;
+    const me = ++run; clearTimeout(timerId); v.pause(); paused = false; i = Math.max(0, n);
+    bar.style.width = `${Math.min(100, (i / items.length) * 100)}%`;
+    if (i >= items.length) { message(`<p class="logo">THAT'S A WRAP</p><button class="btn" data-r="play" style="max-width:280px">PLAY IT AGAIN</button>`); return; }
+    const it = items[i];
+    if (it.media === 'title') { message(`<p class="logo">${esc(it.text)}</p>`); later(1800); }
+    else {
+      ti.hidden = true; cap.hidden = false;
+      cap.innerHTML = `<b>${esc(it.name)}</b><span>${it.round ? `ROUND ${it.round} · ` : ''}${it.media === 'clip' && it.type === 'dare' ? 'DARE' : WHAT[it.kind] || ''}</span>${it.cap ? `<p>${esc(it.cap)}</p>` : ''}`;
+      if (it.media === 'photo') { v.hidden = true; im.hidden = false; im.src = it.img; later(4500); }
+      else {
+        im.hidden = true; v.hidden = false; v.removeAttribute('src');
+        try {
+          const u = await clipUrl(it); if (me !== run || dead) return;
+          v.src = u; v.muted = false; v.onended = next; v.onerror = () => later(400);
+          later(((it.dur || 20) + 4) * 1000); // in case the phone never says "ended"
+          await v.play().catch(async () => { v.muted = true; await v.play().catch(() => {}); });
+        } catch (e) { if (me === run) later(400); }
+      }
+    }
+    const up = items.slice(i + 1).find((x) => x.media === 'clip'); if (up) clipUrl(up).catch(() => {});
+    for (const [k, u] of urls) { const at = items.findIndex((x) => x.k === k); if (at < i - 2) { URL.revokeObjectURL(u); urls.delete(k); } }
+  }
+  L.onclick = async (ev) => {
+    const b = ev.target.closest('[data-r]');
+    if (b?.dataset.r === 'close') return close();
+    if (b?.dataset.r === 'play') { v.load(); try { wake = await navigator.wakeLock?.request('screen'); } catch (e) {} show(0); return; }
+    if (i < 0 || i >= items.length) return;
+    const x = ev.clientX / window.innerWidth;
+    if (x < 0.3) show(i - 1); else if (x > 0.7) next();
+    else if (paused) { paused = false; if (items[i].media === 'clip') v.play().catch(() => {}); else later(2500); }
+    else { paused = true; clearTimeout(timerId); v.pause(); }
+  };
+  message('<p class="muted">Loading the reel...</p>');
+  if (locked) { message('<p class="logo" style="font-size:32px">NO PEEKING</p><p class="soft">There\'s a round going on. The reel opens when it\'s over.</p>'); return; }
+  try { items = await reelItems(db, code); } catch (e) { message('<p class="soft">Could not load it. Check your signal.</p>'); return; }
+  if (dead) return;
+  const nP = items.filter((x) => x.media === 'photo').length, clips = items.filter((x) => x.media === 'clip');
+  const secs = items.reduce((a, x) => a + (x.media === 'title' ? 1.8 : x.media === 'photo' ? 4.5 : x.dur || 10), 0);
+  if (!nP && !clips.length) { message('<p class="logo" style="font-size:32px">NOTHING YET</p><p class="soft">Selfies and videos show up here after a round.</p>'); return; }
+  message(`<p class="label cyan">ROOM ${esc(code)}</p><p class="logo">THE HIGHLIGHT REEL</p><p class="soft">${nP} photo${nP === 1 ? '' : 's'} · ${clips.length} video${clips.length === 1 ? '' : 's'} · about ${secs < 90 ? `${Math.round(secs)} seconds` : `${Math.round(secs / 60)} minutes`}</p>
+    <button class="btn" data-r="play" style="max-width:300px">PLAY THE REEL</button><p class="muted">Tap the right side to skip, the left to go back, the middle to pause.</p>`);
+}

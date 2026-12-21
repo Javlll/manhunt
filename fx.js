@@ -1,5 +1,5 @@
 // Sounds, pixel cats, the "tribute caught" animation and the live gas map.
-import { centroid } from './geo.js?v=43';
+import { centroid } from './geo.js?v=44';
 
 // ---------- sound: real <audio> plays even when Web Audio is muted ----------
 const SR = 22050;
@@ -201,6 +201,30 @@ export function parkMapHtml({ zone, jail, pts = [], me = null, color = '#5EE6A8'
   return frame(W, H, `${tiles}<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="position:absolute;inset:0" role="img" aria-label="Satellite map of the park with ${pts.length} players marked">
       <polygon points="${ptsStr(zone, X, Y)}" fill="rgba(255,210,63,.08)" stroke="#FFD23F" stroke-width="3"></polygon>
       ${jailSvg(jail, X, Y, mpp)}${areaSvg}${meSvg}${pts.map(dot).join('')}</svg>`);
+}
+
+// ---------- round over: the way back to the play structure. The map is drawn once, only the dots move ----------
+export function backMapHtml({ zone, jail, start, W = 300, H = 300 }) {
+  const { tiles, X, Y, mpp } = satBase([...zone, start], W, H, 16);
+  window.__back = { X, Y, W, H };
+  const x = X(start), y = Y(start), left = x > W * 0.55;
+  return frame(W, H, `${tiles}<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="position:absolute;inset:0" role="img" aria-label="Satellite map of the park with everyone and the play structure marked">
+      <polygon points="${ptsStr(zone, X, Y)}" fill="rgba(255,210,63,.06)" stroke="#FFD23F" stroke-width="2"></polygon>
+      ${jailSvg(jail, X, Y, mpp)}
+      <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="20" fill="rgba(94,230,168,.35)" stroke="#5EE6A8" stroke-width="3" stroke-dasharray="6 4"></circle>
+      <path d="M0 -11 L3 -4 L11 -3 L5 2 L7 10 L0 6 L-7 10 L-5 2 L-11 -3 L-3 -4 Z" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" fill="#5EE6A8" stroke="#000" stroke-width="2"></path>
+      <text x="${(x + (left ? -26 : 26)).toFixed(1)}" y="${(y + 30).toFixed(1)}" text-anchor="${left ? 'end' : 'start'}" fill="#5EE6A8" stroke="#000" stroke-width="4" paint-order="stroke" font-size="13" font-family="Rubik,sans-serif" font-weight="700">PLAY STRUCTURE</text>
+      <g data-backdots></g></svg>`);
+}
+export function updateBackMap(dots) {
+  const g = window.__back, el = document.querySelector('[data-backdots]');
+  if (!g || !el) return;
+  const html = dots.map((p) => {
+    const x = Math.max(9, Math.min(g.W - 9, g.X(p))), y = Math.max(9, Math.min(g.H - 9, g.Y(p))), left = x > g.W * 0.6;
+    const label = p.name ? `<text x="${(x + (left ? -12 : 12)).toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="${left ? 'end' : 'start'}" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke" font-size="13" font-family="Rubik,sans-serif" font-weight="700">${escS(p.name)}</text>` : '';
+    return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${p.r || 7}" fill="${p.color}" stroke="${p.me ? '#fff' : '#000'}" stroke-width="2.5"></circle>${label}`;
+  }).join('');
+  if (el.__h !== html) { el.__h = html; el.innerHTML = html; }
 }
 
 // ---------- gas maps (Gas perk + Hot Feet) on the same satellite view ----------
