@@ -1,5 +1,5 @@
 // Sounds, pixel cats, the "tribute caught" animation and the live gas map.
-import { centroid } from './geo.js?v=29';
+import { centroid } from './geo.js?v=30';
 
 // ---------- sound: real <audio> plays even when Web Audio is muted ----------
 const SR = 22050;
@@ -178,8 +178,9 @@ const frame = (W, H, inner) => `<div class="parkmap" style="position:relative;wi
     <span style="position:absolute;right:4px;bottom:2px;font-size:9px;color:#fff;text-shadow:0 0 2px #000">Imagery © Esri</span></div>`;
 
 // pts: [{lat,lng,name,dist}], me: {lat,lng} or null
-export function parkMapHtml({ zone, jail, pts = [], me = null, color = '#5EE6A8', W = 300, H = 300 }) {
-  const { tiles, X, Y, mpp } = satBase([...zone, ...pts, ...(me ? [me] : [])], W, H);
+export function parkMapHtml({ zone, jail, pts = [], me = null, color = '#5EE6A8', W = 300, H = 300, areas = [] }) {
+  const { tiles, X, Y, mpp } = satBase([...zone, ...pts, ...(me ? [me] : []), ...areas], W, H);
+  const areaSvg = areas.map((a) => `<circle cx="${X(a).toFixed(1)}" cy="${Y(a).toFixed(1)}" r="${(a.r / mpp(a.lat)).toFixed(1)}" fill="${a.fill || 'rgba(255,107,107,.3)'}" stroke="${a.stroke || '#FF6B6B'}" stroke-width="3" stroke-dasharray="7 5"></circle>${a.label ? `<text x="${X(a).toFixed(1)}" y="${(Y(a) + 4).toFixed(1)}" text-anchor="middle" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke" font-size="12" font-family="Rubik,sans-serif" font-weight="700">${escS(a.label)}</text>` : ''}`).join('');
   const dot = (p) => {
     const x = X(p), y = Y(p), right = x > W * 0.6;
     return `<g><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="7" fill="${p.color || color}" stroke="#000" stroke-width="2.5"></circle>
@@ -189,7 +190,7 @@ export function parkMapHtml({ zone, jail, pts = [], me = null, color = '#5EE6A8'
       <text x="${X(me).toFixed(1)}" y="${(Y(me) - 13).toFixed(1)}" text-anchor="middle" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke" font-size="11" font-family="Rubik,sans-serif" font-weight="700">YOU</text></g>` : '';
   return frame(W, H, `${tiles}<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="position:absolute;inset:0" role="img" aria-label="Satellite map of the park with ${pts.length} players marked">
       <polygon points="${ptsStr(zone, X, Y)}" fill="rgba(255,210,63,.08)" stroke="#FFD23F" stroke-width="3"></polygon>
-      ${jailSvg(jail, X, Y, mpp)}${meSvg}${pts.map(dot).join('')}</svg>`);
+      ${jailSvg(jail, X, Y, mpp)}${areaSvg}${meSvg}${pts.map(dot).join('')}</svg>`);
 }
 
 // ---------- gas maps (Gas perk + Hot Feet) on the same satellite view ----------

@@ -1,7 +1,7 @@
 // Perk wheels, recruiting and the camping check. Same db API as engine.js.
-import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=29';
-import { distM } from './geo.js?v=29';
-export { catchCut } from './engine.js?v=29';
+import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=30';
+import { distM } from './geo.js?v=30';
+export { catchCut } from './engine.js?v=30';
 
 const R = (code) => `rooms/${code}`;
 const SPIN_COOLDOWN = 120000;
@@ -13,10 +13,10 @@ export const pokeCooldown = (room) => (isFast(room) ? 10000 : POKE_COOLDOWN);
 export const campSec = (room) => (isFast(room) ? 10 : CAMP_SEC);
 
 export const SEEKER_WHEEL = [
-  ['radar', 5], ['compass', 10], ['hotcold', 15], ['lastseen', 15], ['jingle', 15], ['jammer', 10], ['gas', 10], ['nothing', 10], ['snowed', 10],
+  ['radar', 10], ['compass', 10], ['hotcold', 15], ['lastseen', 15], ['jingle', 15], ['jammer', 10], ['gas', 10], ['nothing', 10], ['snowed', 5],
 ];
 export const HIDER_WHEEL = [
-  ['invis', 5], ['sight', 15], ['closest', 20], ['ghost', 10], ['hotfeet', 10], ['clone', 10], ['nothing', 15], ['exposed', 15],
+  ['invis', 10], ['sight', 15], ['closest', 20], ['ghost', 15], ['hotfeet', 10], ['clone', 10], ['nothing', 15], ['exposed', 5],
 ];
 export const PERK = {
   radar: { name: 'RADAR', desc: 'See every hider for 10 seconds. Hiders with Ghost Mode get 5 seconds to block it.' },
@@ -31,14 +31,14 @@ export const PERK = {
   clone: { name: 'CLONE (BETA)', desc: 'When a seeker uses Radar, drop a fake dot near you with anyone\'s name on it.' },
   invis: { name: 'INVISIBILITY', desc: '20 seconds where tags don\'t count.' },
   sight: { name: 'SEEKER SIGHT', desc: 'See every seeker for 2 seconds.' },
-  closest: { name: 'CLOSEST SEEKER', desc: 'See how far the closest seeker is.' },
+  closest: { name: 'CLOSEST SEEKER', desc: 'Find the closest seeker for 8 seconds. Within 30 m (about 100 ft) you see their exact spot, and they get told. Farther away, you just see a circle they are somewhere in.' },
   ghost: { name: 'GHOST MODE', desc: 'Block one Radar scan. You\'ll get a popup when a seeker scans.' },
   hotfeet: { name: 'HOT FEET', desc: 'Your zone grows 50% for 2 minutes. Then gas slowly fills it back to normal.' },
-  exposed: { name: 'EXPOSED!', desc: 'Backfire! Seekers see your spot for 2 seconds.' },
+  exposed: { name: 'EXPOSED!', desc: 'Backfire! Seekers see your spot for 8 seconds. MOVE!' },
 };
 // how long each effect lasts (ms)
 export const DUR = { lastseen: 10000, radar: 10000, compass: 20000, hotcold: 30000, jingle: 6000, jammer: 60000, gas: 60000, snowed: 15000,
-  invis: 20000, sight: 2000, closest: 6000, hotfeet: 165000, exposed: 2000, campfreeze: 20000 };
+  invis: 20000, sight: 2000, closest: 8000, hotfeet: 165000, exposed: 8000, campfreeze: 20000 };
 export const GHOST_WINDOW = 5000, INVIS_MAX_FREEZE = 15000, RECRUIT_LOCK = 60000, CAMP_SEC = 60;
 const INSTANT = new Set(['nothing', 'snowed', 'exposed']);
 
@@ -54,6 +54,15 @@ export function isFrozen(room, pid, now) { return activeEffects(room, now).some(
 export function wheelFor(room, role) {
   if (role === 'seeker') return room?.comboUsed ? SEEKER_WHEEL.filter(([k]) => k !== 'radar' && k !== 'jammer') : SEEKER_WHEEL;
   return HIDER_WHEEL;
+}
+// luck rules: never 3 duds in a row (after 2, the next spin is a real perk),
+// and at most 2 backfires (Snowed In / Exposed) per person per round
+export const DUDS = new Set(['nothing', 'snowed', 'exposed']), BACKFIRES = new Set(['snowed', 'exposed']);
+export function spinPool(wheel, hist = []) {
+  let pool = wheel;
+  if (hist.length >= 2 && DUDS.has(hist[hist.length - 1]) && DUDS.has(hist[hist.length - 2])) pool = pool.filter(([k]) => !DUDS.has(k));
+  if (hist.filter((k) => BACKFIRES.has(k)).length >= 2) pool = pool.filter(([k]) => !BACKFIRES.has(k));
+  return pool.length ? pool : wheel;
 }
 export function pick(wheel, rng = Math.random) {
   const total = wheel.reduce((a, [, w]) => a + w, 0);
@@ -81,11 +90,12 @@ export async function spin(db, code, pid, rng = Math.random) {
   const why = spinBlock(room, pid, now);
   if (why) return { ok: false, reason: why };
   const role = room.state[pid].role;
-  const perk = pick(wheelFor(room, role), rng);
+  const hist = room.perks?.[pid]?.hist || [];
+  const perk = pick(spinPool(wheelFor(room, role), hist), rng);
   const res = await db.tx(`${R(code)}/perks/${pid}`, (cur) => {
     const c = cur || {};
     if (c.nextSpinAt && now < c.nextSpinAt) return undefined;
-    return { ...c, held: INSTANT.has(perk) ? null : perk, nextSpinAt: now + spinCooldown(room), spins: (c.spins || 0) + 1, last: perk };
+    return { ...c, held: INSTANT.has(perk) ? null : perk, nextSpinAt: now + spinCooldown(room), spins: (c.spins || 0) + 1, last: perk, hist: [...(c.hist || []), perk].slice(-12) };
   });
   if (!res.committed) return { ok: false, reason: 'cooldown' };
   await bump(db, code, pid, { spins: 1 });
@@ -127,6 +137,25 @@ export async function usePerk(db, code, pid) {
     if (!free.length) return { ok: true, perk: held, note: 'No hiders left' };
     e.target = free[Math.floor(Math.random() * free.length)];
   }
+  if (held === 'closest') {
+    const me = room.locs?.[pid];
+    let best = null;
+    for (const [sp, v] of Object.entries(room.state || {})) {
+      const l = room.locs?.[sp];
+      if (v.status !== 'seeker' || !l || !me || now - (l.t || 0) > 60000) continue;
+      const d = distM(me, l);
+      if (!best || d < best.d) best = { sp, d, l };
+    }
+    if (!best) e.none = true;
+    else if (best.d <= CLOSEST_EXACT_M) { e.target = best.sp; e.exact = true; e.lat = best.l.lat; e.lng = best.l.lng; e.d = Math.round(best.d); }
+    else {
+      // vague: a 45 m circle that has the seeker somewhere inside, not in the middle
+      const a = Math.random() * 2 * Math.PI, off = 10 + Math.random() * 25;
+      e.target = best.sp; e.exact = false; e.r = 45;
+      e.lat = best.l.lat + (off * Math.cos(a)) / 111320;
+      e.lng = best.l.lng + (off * Math.sin(a)) / (111320 * Math.cos((best.l.lat * Math.PI) / 180));
+    }
+  }
   if (held === 'gas') {
     for (const [k, h] of activeEffects(room, now, 'hotfeet')) await db.set(`${R(code)}/effects/${k}/until`, now);
   }
@@ -151,6 +180,7 @@ export async function ghostDodge(db, code, pid, effectKey) {
 
 // Clone (beta): during a Radar scan, a hider holding Clone drops a fake dot near them with any player's name
 export const CLONE_RADIUS = 40;
+export const CLOSEST_EXACT_M = 30;
 export async function placeClone(db, code, pid, effectKey, spot, asPid) {
   const now = db.now();
   const room = await db.get(R(code));

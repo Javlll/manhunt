@@ -1,8 +1,8 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=29';
-import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=29';
-import * as FX from './fx.js?v=29';
+import * as P from './perks.js?v=30';
+import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=30';
+import * as FX from './fx.js?v=30';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -131,7 +131,8 @@ export function effectBanners(st) {
         if (e.by === me) out.push(FX.hotFeetMapHtml(room.zone || JOINVILLE.zone, e, now, HOTFEET_BIG, { jail: room.jail || JOINVILLE.jail }));
         break;
       case 'closest':
-        if (e.by === me) { const n = nearest(isSeeker); out.push(`<div class="banner cyan">Closest seeker: ${n ? '~' + Math.round(n.d) + ' m' : 'no signal'}</div>`); }
+        if (e.by === me) out.push(closestHtml(e));
+        else if (e.exact && e.target === me) out.push(`<div class="banner red pulse">A hider used CLOSEST SEEKER. Your spot was revealed! ${until(e.until)}</div>`);
         break;
       case 'lastseen':
         if (e.by === me) out.push(lastSeenHtml(k, e));
@@ -294,7 +295,7 @@ async function openClonePlacer(key) {
     <button class="btn cyan" data-cl="drop">DROP CLONE</button>
     <button class="link" data-cl="back">Back to the game</button></div>`;
   let Lf = null, map = null, marker = null;
-  try { const ZE = await import('./zone-edit.js?v=29'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
+  try { const ZE = await import('./zone-edit.js?v=30'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
   const me = S.loc ? [S.loc.lat, S.loc.lng] : null;
   if (Lf && document.getElementById('cl-map')) {
     const host = document.getElementById('cl-map'); host.innerHTML = '';
@@ -325,6 +326,24 @@ async function openClonePlacer(key) {
     const r = await P.placeClone(S.db, S.code, S.pid, key, st.spot, st.as);
     if (r.ok) { S.cloneOpen = null; close(); C.toast(`Clone dropped as ${C.nameOf(st.as)}`); } else C.toast(r.reason);
   };
+}
+
+// Closest Seeker: exact dot within 30 m, otherwise a circle they're somewhere inside
+function closestHtml(e) {
+  const S = C.S, room = S.room;
+  const me = S.loc ? { lat: S.loc.lat, lng: S.loc.lng } : null;
+  const base = { zone: room.zone || JOINVILLE.zone, jail: room.jail || JOINVILLE.jail, me, color: '#FF6B6B', W: 300, H: 300 };
+  let map = '', line = '';
+  if (e.none) line = 'No seeker has a GPS signal right now.';
+  else if (e.exact) {
+    map = FX.parkMapHtml({ ...base, pts: [{ lat: e.lat, lng: e.lng, name: C.nameOf(e.target), dist: me ? distM(me, e) : e.d }] });
+    line = `Within ${P.CLOSEST_EXACT_M} m: that's their exact spot. They got told.`;
+  } else {
+    map = FX.parkMapHtml({ ...base, areas: [{ lat: e.lat, lng: e.lng, r: e.r, label: 'SEEKER IN HERE' }] });
+    line = `More than ${P.CLOSEST_EXACT_M} m away. They're somewhere in the red circle. They don't know you looked.`;
+  }
+  return `<div class="card" style="text-align:center;border-color:var(--coral)"><div class="row between"><p class="label coral">CLOSEST SEEKER</p><p class="label gold" data-clock="until:${e.until}"></p></div>
+    ${map}<p class="soft" style="margin:0">${line}</p></div>`;
 }
 
 function radarHtml(title, pts, color, until, canShrink, mini) {

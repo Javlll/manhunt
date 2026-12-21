@@ -1,8 +1,8 @@
 // Story mode (?story=1): a TikTok-style walk through every feature, with short timers.
-import * as FX from './fx.js?v=29';
-import * as PU from './perks-ui.js?v=29';
-import * as P from './perks.js?v=29';
-import { JOINVILLE } from './geo.js?v=29';
+import * as FX from './fx.js?v=30';
+import * as PU from './perks-ui.js?v=30';
+import * as P from './perks.js?v=30';
+import { JOINVILLE } from './geo.js?v=30';
 
 export function runStory({ esc, ROSTER, shrinkUrl, toast }) {
   const me = { name: 'Michelle', avatar: null };
@@ -61,9 +61,9 @@ export function runStory({ esc, ROSTER, shrinkUrl, toast }) {
       let v = 5; every(() => { v--; if (v > 0) { if ($('[data-s="clk"]')) $('[data-s="clk"]').textContent = v; return; } clear(); const k = catN++ % 3; $('[data-s="out"]').innerHTML = red('TOO SLOW', "YOU'VE BEEN REVEALED", '', FX.catSvg(k, 130)); FX.play('reveal'); }, 1000);
     } },
     { sec: 'HIDER PERK', t: 'SEEKER SIGHT', c: 'See where every seeker is.', body: () => `<div data-s="out"></div>${btn('LOOK')}`, act: () => { $('[data-s="out"]').innerHTML = radar([{ x: 30, y: -60, n: 'Jeran · 38m' }, { x: -55, y: 10, n: 'Miles · 65m' }, { x: 40, y: 60, n: 'Massion · 119m' }], 'var(--coral)'); } },
-    { sec: 'HIDER PERK', t: 'CLOSEST SEEKER', c: 'Tells you how far away the nearest seeker is.', body: () => `<div class="banner cyan" data-s="cs" style="justify-content:center;font-size:24px;min-height:80px">Closest seeker: ?</div>${btn('CHECK')}`, act: () => { let d = 70; every(() => { d -= 6; $('[data-s="cs"]').textContent = `Closest seeker: ~${d} m`; if (d < 25) { $('[data-s="cs"]').className = 'banner red'; clear(); } }, 400); } },
+    { sec: 'HIDER PERK', t: 'CLOSEST SEEKER', c: 'Within 30 m (about 100 ft) you see the closest seeker\'s exact spot, and they get told. Farther away, you only get a circle they\'re somewhere in.', body: () => `<div data-s="out"></div><div class="grid2">${btn('SEEKER FAR AWAY')}<button class="btn coral" data-s="act2">SEEKER CLOSE</button></div>`, act: () => { const j = JOINVILLE.jail, mLat = 1 / 111320; $('[data-s="out"]').innerHTML = FX.parkMapHtml({ zone: JOINVILLE.zone, jail: j, me: { lat: j.lat - 40 * mLat, lng: j.lng }, color: '#FF6B6B', W: 300, H: 280, areas: [{ lat: j.lat + 55 * mLat, lng: j.lng + 0.0004, r: 45, label: 'SEEKER IN HERE' }] }) + '<p class="soft" style="margin:0">More than 30 m away: just a circle. They don\'t know you looked.</p>'; }, act2: () => { const j = JOINVILLE.jail, mLat = 1 / 111320; $('[data-s="out"]').innerHTML = FX.parkMapHtml({ zone: JOINVILLE.zone, jail: j, me: { lat: j.lat - 40 * mLat, lng: j.lng }, color: '#FF6B6B', W: 300, H: 280, pts: [{ lat: j.lat - 18 * mLat, lng: j.lng + 0.00012, name: 'Jeran', dist: 23 }] }) + '<div class="banner red" style="justify-content:center">Jeran\'s phone: YOUR SPOT WAS REVEALED</div>'; FX.play('reveal'); } },
     { sec: 'HIDER PERK', t: 'HOT FEET', c: 'Your zone gets way bigger for 2 minutes. Then gas fills it back in. (Sped up.)', body: () => `<div data-s="out"></div>${btn('USE HOT FEET')}`, act: () => { const t = Date.now(), e = { t, until: t + 10000 }; const draw = () => { $('[data-s="out"]').innerHTML = FX.hotFeetMapHtml(JOINVILLE.zone, e, Date.now(), 4000, { dur: 6, jail: JOINVILLE.jail }); FX.updateGasMap({ lat: JOINVILLE.jail.lat + 0.0003, lng: JOINVILLE.jail.lng + 0.0011 }); }; draw(); later(draw, 4000); } },
-    { sec: 'BACKFIRE', t: 'EXPOSED / REVEALED', c: 'Get revealed and your whole screen goes red. A different fat cat is disappointed in you every time.', body: () => `<div data-s="out"></div>${btn('GET REVEALED')}`, act: () => { const k = catN++ % 3; $('[data-s="out"]').innerHTML = red('ALERT', "YOU'VE BEEN REVEALED", '', `${FX.catSvg(k, 160)}<p class="label" style="color:#fff">${FX.CATS[k].name} IS DISAPPOINTED IN YOU</p>`); FX.play('reveal'); } },
+    { sec: 'BACKFIRE', t: 'EXPOSED / REVEALED', c: 'Bad spin (5%)? EXPOSED: your whole screen flashes red, a fat cat is disappointed in you, and seekers see your spot for 8 seconds.', body: () => `<div data-s="out"></div>${btn('GET REVEALED')}`, act: () => { const k = catN++ % 3; $('[data-s="out"]').innerHTML = red('BACKFIRE', 'YOU GOT EXPOSED', '', `${FX.catSvg(k, 160)}<p class="label" style="color:#fff">${FX.CATS[k].name} IS DISAPPOINTED IN YOU</p>`); FX.play('reveal'); } },
     // ---------- rules ----------
     { sec: 'THE RULES', t: 'NO CAMPING', c: 'A seeker who camps the jail gets called out on every phone, and everyone in jail goes free.', body: () => `<div data-s="out"></div>${btn('CATCH A CAMPER')}`, act: () => { $('[data-s="out"]').innerHTML = red('ALERT · ALERT · ALERT', `${esc(rnd(friends).toUpperCase())} IS BEING A LITTLE BITCH`, 'Camped the jail. Frozen for 20 seconds.'); FX.play('alarm'); } },
     { sec: 'THE RULES', t: 'EMERGENCY STOP', c: 'Anyone can stop the game, but it takes 4 confirmations. Everyone sees who did it.', body: () => `<div data-s="out"></div>${btn('STOP THE GAME', 'coral')}`, act: () => {
@@ -105,6 +105,7 @@ export function runStory({ esc, ROSTER, shrinkUrl, toast }) {
     if (a === 'ghost') { clear(); $('[data-s="out"]').innerHTML = `<div class="banner gold" style="justify-content:center;font-size:22px">GHOST MODE! You stayed hidden. +2</div>`; FX.play('ding'); return; }
     if (a === 'stopnext') { root._stop && root._stop(); return; }
     if (a === 'do' && s.act) s.act();
+    if (a === 'act2' && s.act2) s.act2();
   };
   show(0);
 }

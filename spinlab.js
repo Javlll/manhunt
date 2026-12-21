@@ -1,14 +1,14 @@
 // Spin Lab (?spin=1): practice the perk wheel. No selfie, no game, nothing saved.
 // Spin every 5 seconds, see the real odds, and keep a tally of what comes up.
-import * as P from './perks.js?v=29';
-import * as FX from './fx.js?v=29';
+import * as P from './perks.js?v=30';
+import * as FX from './fx.js?v=30';
 
 const BAD = new Set(['snowed', 'exposed']);
 const WAIT = 5000;
 
 export function runSpinLab({ esc }) {
   const app = document.getElementById('app');
-  const L = { role: 'seeker', tally: { seeker: {}, hider: {} }, spins: { seeker: 0, hider: 0 }, last: null, readyAt: 0, spinning: false };
+  const L = { role: 'seeker', hist: { seeker: [], hider: [] }, tally: { seeker: {}, hider: {} }, spins: { seeker: 0, hider: 0 }, last: null, readyAt: 0, spinning: false };
   const wheel = () => (L.role === 'seeker' ? P.SEEKER_WHEEL : P.HIDER_WHEEL);
   const total = () => wheel().reduce((a, [, w]) => a + w, 0);
   const kind = (k) => (k === 'nothing' ? 'nothing' : BAD.has(k) ? 'bad' : 'good');
@@ -36,14 +36,15 @@ export function runSpinLab({ esc }) {
       <button class="btn" data-sl="spin" ${L.spinning || wait ? 'disabled' : ''}>${L.spinning ? 'SPINNING...' : wait ? `NEXT SPIN IN ${Math.ceil(wait / 1000)}` : L.last ? 'SKIP · SPIN AGAIN' : 'SPIN'}</button>
       <div class="card"><div class="row between"><p class="label cyan">${L.role === 'seeker' ? 'SEEKER' : 'HIDER'} ODDS</p><p class="label">${n} SPIN${n === 1 ? '' : 'S'}</p></div>
         ${rows}<p class="muted" style="margin:4px 0 0">Bar = the real chance. White tick = how often you've actually gotten it.</p>
-        ${n ? '<button class="link" data-sl="reset">Reset my tally</button>' : ''}</div>
+        <p class="muted" style="margin:4px 0 0">Luck rules: never 3 duds in a row, and max 2 backfires a round. A real round is about 5 to 8 spins. Reset = new round.</p>
+        ${n ? '<button class="link" data-sl="reset">Reset (new round)</button>' : ''}</div>
       <p class="muted" style="text-align:center">Practice only. No selfie, nothing saved, nobody sees this.</p></div>`;
   }
 
   function spin() {
     if (L.spinning || Date.now() < L.readyAt) return;
     FX.unlockSound?.();
-    const perk = P.pick(wheel());
+    const perk = P.pick(P.spinPool(wheel(), L.hist[L.role]));
     const names = wheel().map(([k]) => P.PERK[k].name);
     L.spinning = true; draw();
     const reel = app.querySelector('[data-reel]');
@@ -51,7 +52,7 @@ export function runSpinLab({ esc }) {
     let i = Math.floor(Math.random() * names.length), ticks = reduce ? 0 : 16;
     const step = () => {
       if (ticks-- > 0) { reel.textContent = names[i++ % names.length]; setTimeout(step, 70 + (16 - ticks) * 12); return; }
-      L.spinning = false; L.last = perk; L.spins[L.role]++; L.tally[L.role][perk] = (L.tally[L.role][perk] || 0) + 1;
+      L.spinning = false; L.last = perk; L.hist[L.role].push(perk); L.spins[L.role]++; L.tally[L.role][perk] = (L.tally[L.role][perk] || 0) + 1;
       L.readyAt = Date.now() + WAIT;
       FX.play(kind(perk) === 'bad' ? 'reveal' : kind(perk) === 'nothing' ? 'silent' : 'ding');
       draw();
@@ -64,7 +65,7 @@ export function runSpinLab({ esc }) {
     const a = b.dataset.sl;
     if (a === 'spin') spin();
     else if (a === 'seeker' || a === 'hider') { if (!L.spinning) { L.role = a; L.last = null; draw(); } }
-    else if (a === 'reset') { L.tally[L.role] = {}; L.spins[L.role] = 0; L.last = null; draw(); }
+    else if (a === 'reset') { L.tally[L.role] = {}; L.hist[L.role] = []; L.spins[L.role] = 0; L.last = null; draw(); }
   };
   setInterval(() => { if (!L.spinning && L.readyAt > Date.now() - 1500) draw(); }, 500);
   draw();
