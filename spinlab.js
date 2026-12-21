@@ -1,7 +1,7 @@
 // Spin Lab (?spin=1): practice the perk wheel. No selfie, no game, nothing saved.
 // Spin every 5 seconds, see the real odds, and keep a tally of what comes up.
-import * as P from './perks.js?v=44';
-import * as FX from './fx.js?v=44';
+import * as P from './perks.js?v=45';
+import * as FX from './fx.js?v=45';
 
 const BAD = new Set(['snowed', 'exposed']);
 const WAIT = 5000;

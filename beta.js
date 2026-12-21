@@ -1,8 +1,8 @@
 // BETA ONLY. Loaded when a room was made with the ?beta=1 link (or for the ?reel=CODE page).
 // The party game never loads this file. Confession Cam -> re-roll a perk, or plead your way out of jail.
-import * as P from './perks.js?v=44';
-import * as FX from './fx.js?v=44';
-import { question, dare } from './confess.js?v=44';
+import * as P from './perks.js?v=45';
+import * as FX from './fx.js?v=45';
+import { question, dare } from './confess.js?v=45';
 
 let C; // { S, esc, nameOf, now, render, toast, beep, phase, isHost, showReel, faceDetector }
 export function initBeta(ctx) { C = ctx; if (!timer) timer = setInterval(() => flush(), 15000); flush(); }
@@ -41,8 +41,8 @@ export async function action(act) {
 function startReroll() {
   const S = C.S, i = P.rerollInfo(S.room, S.pid, C.now());
   if (i.why) { C.toast(i.why === 'cooldown' ? 'Wait a minute between re-rolls' : i.why); return; }
-  const role = S.room.state[S.pid].role, rescued = role === 'hider' && Object.values(S.room.freedBy || {}).includes(S.pid);
-  confess({ role, rescued, kind: 'reroll', title: 'RE-ROLL YOUR PERK', onDone: async () => {
+  const role = S.room.state[S.pid].role;
+  confess({ role, kind: 'reroll', title: 'RE-ROLL YOUR PERK', onDone: async () => {
     const r = await P.reroll(S.db, S.code, S.pid);
     if (r.ok) C.showReel(role, r.perk); else C.toast(`${r.reason}. Your video still made the reel`);
   } });
@@ -72,9 +72,9 @@ function verdict(free) {
 
 // ---------- Confession Cam ----------
 const MIMES = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'];
-function confess({ role, rescued, kind, title, onDone }) {
+function confess({ role, kind, title, onDone }) {
   const S = C.S, L = $L(), esc = C.esc, round = S.room?.round?.n || 0;
-  const opt = { question: question(role, rescued), dare: null };
+  const opt = { question: question(role), dare: null };
   let type = 'question', stream = null, rec = null, tick = null, url = null, dead = false;
   const stopCam = () => { clearInterval(tick); stream?.getTracks().forEach((t) => t.stop()); stream = null; };
   const close = () => { dead = true; stopCam(); if (url) URL.revokeObjectURL(url); L.onclick = null; L.hidden = true; L.innerHTML = ''; L.classList.remove('ringlight'); C.render(); };

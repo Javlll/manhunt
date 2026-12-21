@@ -12,6 +12,8 @@ export const Q = {
     'Which seeker are you most scared of?',
     'Where would you hide if you had zero shame?',
     'Whisper your last words, just in case',
+    'Rank the seekers from scariest to least scary',
+    'What\'s most likely to give you away right now?',
   ],
   seeker: [
     'Who are you hunting first?', // *
@@ -24,6 +26,8 @@ export const Q = {
     'Where\'s the first place you\'d check for your best friend?',
     'If you catch nobody this round, what\'s your excuse?',
     'Rate the other seekers 1 out of 10',
+    'Which hider are you saving for last?',
+    'Talk to the hiders like they can hear you',
   ],
   anyone: [
     'Who\'s the worst hider?', // *
@@ -39,14 +43,6 @@ export const Q = {
     'Which two people here would be the worst team?',
     'Who should be in charge of absolutely nothing tonight?',
   ],
-  rescued: [
-    'Give a thank you speech', // *
-    'Rate your rescue 1 out of 10',
-    'What do you owe the person who saved you?',
-    'What was jail like? Tell the children',
-    'Would you have gone back for them? Be honest',
-    'Give your rescuer a superhero name',
-  ],
   jail: [
     'Who do you blame for this?', // *
     'Plead your case', // *
@@ -60,6 +56,8 @@ export const Q = {
     'Apologize to your team',
     'What are you doing first when you get out?',
     'What did you do to deserve this?',
+    'Who do you think snitched on you?',
+    'Rate your chances of getting out 1 out of 10',
   ],
 };
 // `loud` dares never go to someone who's hiding
@@ -82,10 +80,9 @@ function draw(list, key) {
   try { localStorage.setItem('mh-cq-' + key, JSON.stringify(left)); } catch (e) {}
   return t;
 }
-// role: 'hider' | 'seeker' | 'jail'. Just got rescued this round? You get a rescue question first.
-export function question(role, rescued) {
+// role: 'hider' | 'seeker' (re-rolls) | 'jail'. Those are the only two times there's a video.
+export function question(role) {
   if (role === 'jail') return draw(Q.jail, 'jail');
-  if (rescued) return draw(Q.rescued, 'rescued');
   return Math.random() < 0.6 ? draw(Q[role], role) : draw(Q.anyone, 'anyone');
 }
 export const dare = (role) => draw(DARES[role] || DARES.seeker, 'd-' + role);
