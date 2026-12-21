@@ -1,8 +1,8 @@
 // Story mode (?story=1): a TikTok-style walk through every feature, with short timers.
-import * as FX from './fx.js?v=35';
-import * as PU from './perks-ui.js?v=35';
-import * as P from './perks.js?v=35';
-import { JOINVILLE } from './geo.js?v=35';
+import * as FX from './fx.js?v=36';
+import * as PU from './perks-ui.js?v=36';
+import * as P from './perks.js?v=36';
+import { JOINVILLE } from './geo.js?v=36';
 
 export function runStory({ esc, ROSTER, shrinkUrl, toast }) {
   const me = { name: 'Michelle', avatar: null };
@@ -65,7 +65,7 @@ export function runStory({ esc, ROSTER, shrinkUrl, toast }) {
     { sec: 'HIDER PERK', t: 'HOT FEET', c: 'Your zone gets way bigger for 2 minutes. Then gas fills it back in. (Sped up.)', body: () => `<div data-s="out"></div>${btn('USE HOT FEET')}`, act: () => { const t = Date.now(), e = { t, until: t + 10000 }; const draw = () => { $('[data-s="out"]').innerHTML = FX.hotFeetMapHtml(JOINVILLE.zone, e, Date.now(), 4000, { dur: 6, jail: JOINVILLE.jail }); FX.updateGasMap({ lat: JOINVILLE.jail.lat + 0.0003, lng: JOINVILLE.jail.lng + 0.0011 }); }; draw(); later(draw, 4000); } },
     { sec: 'BACKFIRE', t: 'EXPOSED / REVEALED', c: 'Bad spin (5%)? EXPOSED: your whole screen flashes red, a fat cat is disappointed in you, and seekers see your spot for 8 seconds.', body: () => `<div data-s="out"></div>${btn('GET REVEALED')}`, act: () => { const k = catN++ % 3; $('[data-s="out"]').innerHTML = red('BACKFIRE', 'YOU GOT EXPOSED', '', `${FX.catSvg(k, 160)}<p class="label" style="color:#fff">${FX.CATS[k].name} IS DISAPPOINTED IN YOU</p>`); FX.play('reveal'); } },
     // ---------- rules ----------
-    { sec: 'THE RULES', t: 'NO CAMPING', c: 'Seeker in the yellow jail area for 3 minutes gets 1:30 to leave. Still there? Everyone in jail goes free, they get frozen, and every phone calls them out.', body: () => `<div data-s="out"></div>${btn('CATCH A CAMPER')}`, act: () => { $('[data-s="out"]').innerHTML = red('ALERT · ALERT · ALERT', `${esc(rnd(friends).toUpperCase())} IS BEING A LITTLE BITCH`, 'Camped the jail. Frozen for 20 seconds.'); FX.play('alarm'); } },
+    { sec: 'THE RULES', t: 'NO CAMPING', c: 'Seeker in the yellow jail area for 3 minutes gets a jail check: All good, or Doing my own thing. Red, or no answer in 1:30, frees everyone in jail, freezes them, and every phone calls them out.', body: () => `<div data-s="out"></div>${btn('CATCH A CAMPER')}`, act: () => { $('[data-s="out"]').innerHTML = red('ALERT · ALERT · ALERT', `${esc(rnd(friends).toUpperCase())} IS BEING A LITTLE BITCH`, 'Camped the jail. Frozen for 20 seconds.'); FX.play('alarm'); } },
     { sec: 'THE RULES', t: 'EMERGENCY STOP', c: 'Anyone can stop the game, but it takes 4 confirmations. Everyone sees who did it.', body: () => `<div data-s="out"></div>${btn('STOP THE GAME', 'coral')}`, act: () => {
       const qs = ['Stop the round for everyone?', 'Are you sure?', 'Are you triple sure?', "You're not just fat-fingering this, right?"]; let k = 0;
       const ask = () => { $('[data-s="out"]').innerHTML = k < 4 ? `<div class="card" style="text-align:center;border-color:var(--coral)"><p class="label coral">EMERGENCY STOP ${k + 1}/4</p><p class="big" style="font-size:22px">${qs[k]}</p><button class="btn coral" data-s="stopnext">YES</button></div>` : `<div class="banner red" style="justify-content:center">${esc(me.name)} stopped the game</div>`; };

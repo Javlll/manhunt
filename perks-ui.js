@@ -1,8 +1,8 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=35';
-import { distM, bearingDeg, centroid, nearJail, inCampArea, campArea, JOINVILLE } from './geo.js?v=35';
-import * as FX from './fx.js?v=35';
+import * as P from './perks.js?v=36';
+import { distM, bearingDeg, centroid, nearJail, inCampArea, campArea, JOINVILLE } from './geo.js?v=36';
+import * as FX from './fx.js?v=36';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -95,7 +95,8 @@ export function effectBanners(st) {
   const until = (t) => `<span data-clock="until:${t}"></span>`;
   const lock = P.jailLock(room, now);
   if (lock && lock.by !== me) out.push(`<div class="banner cyan">Jail is guarded: recruiting in progress ${until(lock.until)}</div>`);
-  if (S.campWarn && S.minimized?.[S.campWarn.k]) out.push(`<div class="banner gold pulse" style="justify-content:space-between">LEAVE THE JAIL AREA <span data-clock="until:${now + (S.campWarn.end - Date.now())}"></span></div>`);
+  if (S.campWarn && S.minimized?.[S.campWarn.k]) out.push(`<div class="card" style="border-color:var(--gold);gap:8px"><div class="row between"><p class="label gold">LEAVE THE JAIL AREA</p><p class="label gold"><span data-clock="until:${now + (S.campWarn.end - Date.now())}"></span></p></div>
+    <div class="grid2"><button class="btn mint sm" data-act="camp-ok">ALL GOOD</button><button class="btn coral sm" data-act="camp-red">DOING MY OWN THING</button></div></div>`);
   for (const [k, e] of P.activeEffects(room, now)) {
     if (S.minimized?.[k]) {
       if (e.type === 'radar' && st.status === 'free' && now >= e.revealAt && !e.ghosted?.[me]) out.push(revealedMini(k, e, "YOU'VE BEEN REVEALED"));
@@ -249,7 +250,9 @@ export function effectModal(st) {
   if (S.campWarn && !S.minimized?.[S.campWarn.k]) return { key: 'campwarn' + S.campWarn.k, min: S.campWarn.k,
     html: `<div class="card" style="text-align:center;border-color:var(--gold)"><p class="label gold">JAIL CHECK</p>
     <p class="big" style="font-size:26px">YOU'RE CAMPING THE JAIL</p><p class="soft" style="margin:0">Get out of the jail area before the timer ends, or everyone in jail goes free and you get frozen.</p>
-    <p class="count" data-clock="until:${C.S.db.now() + (S.campWarn.end - Date.now())}"></p><p class="label">TAP ANYWHERE TO SHRINK</p></div>` };
+    <p class="count" data-clock="until:${C.S.db.now() + (S.campWarn.end - Date.now())}"></p>
+    <button class="btn mint" data-act="camp-ok">ALL GOOD, I'M NOT CAMPING</button><button class="btn coral" data-act="camp-red">NAH, I'M DOING MY OWN THING</button>
+    <p class="label">TAP ANYWHERE ELSE TO SHRINK</p></div>` };
   return null;
 }
 
@@ -310,7 +313,7 @@ async function openClonePlacer(key) {
     <button class="btn cyan" data-cl="drop">DROP CLONE</button>
     <button class="link" data-cl="back">Back to the game</button></div>`;
   let Lf = null, map = null, marker = null;
-  try { const ZE = await import('./zone-edit.js?v=35'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
+  try { const ZE = await import('./zone-edit.js?v=36'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
   const me = S.loc ? [S.loc.lat, S.loc.lng] : null;
   if (Lf && document.getElementById('cl-map')) {
     const host = document.getElementById('cl-map'); host.innerHTML = '';
@@ -667,8 +670,8 @@ export async function perkAction(act, el) {
       C.toast(r.ok ? `${r.count} new seeker${r.count > 1 ? 's' : ''}!` : r.reason);
       return true;
     }
-    case 'camp-ok': S.campAsk = false; S.campSince = Date.now(); return true;
-    case 'camp-red': S.campAsk = false; S.campSince = null; await P.campingRelease(db, code, S.pid); return true;
+    case 'camp-ok': S.campWarn = null; S.campSince = Date.now(); C.toast("Okay. The 3 minutes starts over"); return true;
+    case 'camp-red': S.campWarn = null; S.campSince = null; await P.campingRelease(db, code, S.pid); return true;
   }
   return false;
 }
