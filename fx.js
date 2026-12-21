@@ -1,5 +1,5 @@
 // Sounds, pixel cats, the "tribute caught" animation and the live gas map.
-import { centroid } from './geo.js?v=41';
+import { centroid } from './geo.js?v=42';
 
 // ---------- sound: real <audio> plays even when Web Audio is muted ----------
 const SR = 22050;
@@ -122,25 +122,27 @@ export function fallen({ name, by, avatar, initials, team, round }) {
   queue.push({ name, by, avatar, initials, team, round });
   if (!showing) next();
 }
+let fallenTimers = [];
 function next() {
+  fallenTimers.forEach(clearTimeout); fallenTimers = [];
   const item = queue.shift();
   let el = document.getElementById('fallen');
   if (!item) { showing = false; if (el) el.hidden = true; return; }
   showing = true;
-  if (!el) { el = document.createElement('div'); el.id = 'fallen'; document.body.appendChild(el); }
+  if (!el) { el = document.createElement('div'); el.id = 'fallen'; el.addEventListener('click', (ev) => { ev.stopPropagation(); if (showing) next(); }); document.body.appendChild(el); }
+  fallenTimers.push(setTimeout(next, 7600)); // set first, so one bad photo can never jam the ones after it
   const face = item.avatar ? `<img src="${item.avatar}" alt="">` : `<div class="fallen-init">${item.initials}</div>`;
   el.innerHTML = `<div class="fallen-boom"></div>
     <div class="fallen-sky"><div class="fallen-stars" style="box-shadow:${stars()}"></div>
       <div class="fallen-proj"><div class="fallen-face">${face}<div class="fallen-scan"></div></div>
         ${item.team ? `<p class="fallen-team">${item.team}</p>` : ''}<p class="fallen-name">${item.name}</p>
-        <p class="fallen-by">${item.by ? 'caught by ' + item.by : ''}${item.round ? ' · round ' + item.round : ''}</p></div>
+        <p class="fallen-by">${item.by ? 'caught by ' + item.by : ''}${item.round ? ' · round ' + item.round : ''}</p></div><p class="fallen-skip">TAP TO SKIP</p>
       <svg class="fallen-trees" viewBox="0 0 400 80" preserveAspectRatio="none" aria-hidden="true"><path d="M0 80 L0 52 L14 30 L22 46 L34 18 L46 44 L58 26 L70 50 L84 22 L96 48 L110 34 L122 54 L136 20 L150 46 L162 30 L176 52 L190 16 L204 44 L216 28 L230 50 L244 24 L258 46 L270 34 L284 54 L298 22 L312 48 L324 30 L338 50 L352 18 L366 44 L378 32 L392 50 L400 40 L400 80 Z" fill="#05040A"></path></svg>
     </div>`;
   el.hidden = false;
   play('cannon');
   if (navigator.vibrate) navigator.vibrate([500, 200, 150]);
-  setTimeout(() => play('tribute'), 1500);
-  setTimeout(next, 7600);
+  fallenTimers.push(setTimeout(() => play('tribute'), 1500));
 }
 
 // ---------- real satellite map of the park (Esri tiles drawn as plain <img>s, so it survives re-renders) ----------

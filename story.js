@@ -1,8 +1,8 @@
 // Story mode (?story=1): a TikTok-style walk through every feature, with short timers.
-import * as FX from './fx.js?v=41';
-import * as PU from './perks-ui.js?v=41';
-import * as P from './perks.js?v=41';
-import { JOINVILLE } from './geo.js?v=41';
+import * as FX from './fx.js?v=42';
+import * as PU from './perks-ui.js?v=42';
+import * as P from './perks.js?v=42';
+import { JOINVILLE } from './geo.js?v=42';
 
 export function runStory({ esc, ROSTER, shrinkUrl, toast }) {
   const me = { name: 'Michelle', avatar: null };

@@ -136,7 +136,7 @@ body.storymode{overflow:hidden}
 .story-text,.story>.label{position:relative;z-index:1;pointer-events:none}
 @media (prefers-reduced-motion:reduce){.story .bars i.on{animation:none}}
 /* tribute caught: cannon, sky, projected face */
-#fallen{position:fixed;inset:0;z-index:55;pointer-events:none;overflow:hidden;background:#000}
+#fallen{position:fixed;inset:0;z-index:55;cursor:pointer;overflow:hidden;background:#000}
 .fallen-boom{position:absolute;inset:0;background:#000;animation:boom 1.2s ease-out both}
 @keyframes boom{0%{background:#fff}6%{background:#000}100%{background:#000}}
 .fallen-sky{position:absolute;inset:0;background:linear-gradient(#04030C 0%,#0B1030 55%,#1A1240 100%);animation:skyfade 7.6s ease both}
@@ -191,3 +191,4 @@ body.touring .pf-foot{bottom:130px}
 .snap-row{display:grid;grid-template-columns:1.25fr 1fr;gap:10px;align-items:stretch}.snap-row .btn{height:auto;min-height:64px}
 .snap-row [data-sel="force"]{font-size:12px;line-height:1.25;padding:6px 8px}
 #layer.ringlight .card.selfie [data-sel="force"]{color:#0E0B1F;background:#fff;border-color:#0E0B1F}
+.fallen-skip{position:absolute;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 18px);z-index:2;margin:0;text-align:center;font-family:var(--px);font-size:9px;letter-spacing:2px;color:#9FB7D9}

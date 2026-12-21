@@ -1,13 +1,13 @@
-import { firebaseDB, memoryDB } from './db.js?v=41';
-import * as E from './engine.js?v=41';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=41';
-import * as P from './perks.js?v=41';
-import * as PU from './perks-ui.js?v=41';
-import * as FX from './fx.js?v=41';
-import { openZoneEditor, savedZone } from './zone-edit.js?v=41';
-import * as CH from './chat.js?v=41';
-import { startUpdater, VERSION } from './update.js?v=41';
-import { firebaseConfig } from './firebase-config.js?v=41';
+import { firebaseDB, memoryDB } from './db.js?v=42';
+import * as E from './engine.js?v=42';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=42';
+import * as P from './perks.js?v=42';
+import * as PU from './perks-ui.js?v=42';
+import * as FX from './fx.js?v=42';
+import { openZoneEditor, savedZone } from './zone-edit.js?v=42';
+import * as CH from './chat.js?v=42';
+import { startUpdater, VERSION } from './update.js?v=42';
+import { firebaseConfig } from './firebase-config.js?v=42';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -56,12 +56,12 @@ function toast(msg, html) { S.toast = msg || (html ? ' ' : ''); S.toastHtml = ht
 // ---------- start ----------
 async function init() {
   if (params.has('spin')) {
-    const m = await import('./spinlab.js?v=41');
+    const m = await import('./spinlab.js?v=42');
     m.runSpinLab({ esc });
     return;
   }
   if (params.has('story')) {
-    const m = await import('./story.js?v=41');
+    const m = await import('./story.js?v=42');
     m.runStory({ esc, ROSTER: E.ROSTER, shrinkUrl, toast: (t) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); } });
     return;
   }
@@ -157,13 +157,7 @@ function loop() {
   document.querySelectorAll('[data-jaildist]').forEach((el) => { el.textContent = jailDist(); });
   try { PU.perkLoop(st); } catch (e) { console.error(e); }
   FX.updateGasMap(S.loc);
-  const caught = Object.entries(S.room.catches || {}).filter(([, c]) => (c.status === 'yes' || c.status === 'auto') && c.resolvedAt);
-  if (!S.fallenSeen) { S.fallenSeen = {}; caught.forEach(([h, c]) => { S.fallenSeen[h + c.resolvedAt] = 1; }); }
-  for (const [h, c] of caught) {
-    if (S.fallenSeen[h + c.resolvedAt]) continue;
-    S.fallenSeen[h + c.resolvedAt] = 1;
-    if (now() - c.resolvedAt < 20000) showFallen(h, c.seeker);
-  }
+  try { checkFallen(); } catch (e) { console.error(e); }
   if (S.loc && Date.now() - (S.zoneT || 0) > 2000) {
     S.zoneT = Date.now();
     const z = zoneStatus(S.loc, PU.myZone(), S.loc.acc);
@@ -583,10 +577,32 @@ function gameBanners(ph, st, free) {
   return out.join('');
 }
 
+// "tribute caught" on every phone, the seeker who caught them included. If the phone was locked or closed
+// when it happened, it plays when they come back (up to 2 min later, newest 3), and never twice.
+const FALLEN_MS = 120000;
+function checkFallen() {
+  if (document.hidden) return; // nobody's looking, so wait until they are
+  const caught = Object.entries(S.room.catches || {}).filter(([, c]) => (c.status === 'yes' || c.status === 'auto') && c.resolvedAt)
+    .map(([h, c]) => ({ h, by: c.seeker, t: c.resolvedAt, k: h + c.resolvedAt }));
+  const save = () => { if (!DEMO) try { localStorage.setItem('mh-fallen', JSON.stringify({ code: S.code, seen: S.fallenSeen })); } catch (e) {} };
+  if (!S.fallenSeen || S.fallenCode !== S.code) {
+    let old = null;
+    if (!DEMO) try { old = JSON.parse(localStorage.getItem('mh-fallen') || 'null'); } catch (e) {}
+    S.fallenCode = S.code;
+    S.fallenSeen = old?.code === S.code && old.seen ? old.seen : Object.fromEntries(caught.map((c) => [c.k, 1]));
+    save();
+  }
+  const fresh = caught.filter((c) => !S.fallenSeen[c.k]);
+  if (!fresh.length) return;
+  fresh.forEach((c) => { S.fallenSeen[c.k] = 1; });
+  save();
+  fresh.filter((c) => now() - c.t < FALLEN_MS).sort((x, y) => x.t - y.t).slice(-3).forEach((c) => showFallen(c.h, c.by));
+}
+
 function showFallen(pid, by) {
   const nm = nameOf(pid);
   const tm = S.room?.teams?.[pid];
-  FX.fallen({ name: esc(nm.toUpperCase()), by: by ? esc(nameOf(by)) : '', avatar: S.room?.avatars?.[pid] || null, initials: esc(nm.split(' ').map((w) => w[0]).join('').slice(0, 2)),
+  FX.fallen({ name: esc(nm.toUpperCase()), by: by ? (by === S.pid ? 'you' : esc(nameOf(by))) : '', avatar: S.room?.avatars?.[pid] || null, initials: esc(nm.split(' ').map((w) => w[0]).join('').slice(0, 2)),
     team: tm ? 'TEAM ' + E.TEAM_NAME[tm].toUpperCase() : '', round: S.room?.round?.n || 0 });
 }
 
