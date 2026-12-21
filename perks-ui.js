@@ -1,8 +1,8 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=31';
-import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=31';
-import * as FX from './fx.js?v=31';
+import * as P from './perks.js?v=32';
+import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=32';
+import * as FX from './fx.js?v=32';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -116,7 +116,7 @@ export function effectBanners(st) {
       case 'jingle': if (e.target !== me && st.role === 'seeker') out.push(`<div class="banner gold">JINGLE BELLS! Listen for HO HO HO</div>`); break;
       case 'radar':
         if (st.role === 'seeker' && now >= e.revealAt && e.ghosted && Object.keys(e.ghosted).length) out.push(`<div class="banner cyan">Someone used Ghost Mode</div>`);
-        if (st.role === 'hider' && st.status === 'free' && room.perks?.[me]?.held === 'clone' && now < e.until) {
+        if (st.role === 'hider' && st.status === 'free' && room.perks?.[me]?.held === 'clone' && now < e.until && (S.minimized?.['cl' + k] || S.cloneOpen === k)) {
           out.push(`<div class="card" style="border-color:var(--cyan);text-align:center;gap:8px"><p class="label cyan">RADAR SCAN! CLONE READY (BETA)</p>
             <p class="soft" style="margin:0">Drop a fake dot near you with anyone's name.</p>
             <button class="btn cyan" data-act="clone-open" data-key="${k}">${S.cloneOpen === k ? 'FINISH PLACING CLONE' : 'PLACE A CLONE'}</button>
@@ -193,6 +193,16 @@ export function effectModal(st) {
   if (!room || !['hide', 'seek'].includes(C.phase())) return null;
   const effs = P.activeEffects(room, now);
   // Ghost Mode prompt
+  // Clone holder + Radar scan: big popup in the middle; tap anywhere else to shrink it into the game screen
+  if (room.perks?.[me]?.held === 'clone' && st.status === 'free' && st.role === 'hider') {
+    const r = effs.find(([k, e]) => e.type === 'radar' && now < e.until && !S.minimized?.['cl' + k] && S.cloneOpen !== k);
+    if (r) return { key: 'cloneask' + r[0], min: 'cl' + r[0], onShow: () => { C.beep(2, 880); if (navigator.vibrate) navigator.vibrate([200, 80, 200]); },
+      html: `<div class="card" style="text-align:center;border-color:var(--cyan)"><p class="label cyan">RADAR SCAN! CLONE READY (BETA)</p>
+      <p class="big" style="font-size:26px">A SEEKER IS SCANNING!</p><p class="soft" style="margin:0">Drop a fake dot near you with anyone's name before the scan ends.</p>
+      <p class="count" data-clock="until:${r[1].until}"></p>
+      <button class="btn cyan" data-act="clone-open" data-key="${r[0]}">PLACE A CLONE</button>
+      <p class="label">TAP ANYWHERE ELSE TO SHRINK</p></div>` };
+  }
   if (room.perks?.[me]?.held === 'ghost' && st.status === 'free') {
     const r = effs.find(([, e]) => e.type === 'radar' && now < e.revealAt);
     if (r) return { key: 'ghost' + r[0], html: `<div class="card" style="text-align:center;border-color:var(--coral)"><p class="label coral">RADAR SCAN INCOMING</p>
@@ -284,6 +294,7 @@ function radarPts(e) {
 async function openClonePlacer(key) {
   const S = C.S, L0 = document.getElementById('layer');
   S.cloneOpen = key || 'any';
+  if (key) S.minimized = { ...(S.minimized || {}), ['cl' + key]: 1 };
   const room = S.room, e = key ? room.effects?.[key] : null;
   const zone = room.zone || JOINVILLE.zone;
   const names = Object.entries(room.players || {}).filter(([, p]) => p.approved).map(([pid]) => [pid, C.nameOf(pid)]);
@@ -297,7 +308,7 @@ async function openClonePlacer(key) {
     <button class="btn cyan" data-cl="drop">DROP CLONE</button>
     <button class="link" data-cl="back">Back to the game</button></div>`;
   let Lf = null, map = null, marker = null;
-  try { const ZE = await import('./zone-edit.js?v=31'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
+  try { const ZE = await import('./zone-edit.js?v=32'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
   const me = S.loc ? [S.loc.lat, S.loc.lng] : null;
   if (Lf && document.getElementById('cl-map')) {
     const host = document.getElementById('cl-map'); host.innerHTML = '';

@@ -1,11 +1,11 @@
-import { firebaseDB, memoryDB } from './db.js?v=31';
-import * as E from './engine.js?v=31';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=31';
-import * as P from './perks.js?v=31';
-import * as PU from './perks-ui.js?v=31';
-import * as FX from './fx.js?v=31';
-import { openZoneEditor, savedZone } from './zone-edit.js?v=31';
-import { firebaseConfig } from './firebase-config.js?v=31';
+import { firebaseDB, memoryDB } from './db.js?v=32';
+import * as E from './engine.js?v=32';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=32';
+import * as P from './perks.js?v=32';
+import * as PU from './perks-ui.js?v=32';
+import * as FX from './fx.js?v=32';
+import { openZoneEditor, savedZone } from './zone-edit.js?v=32';
+import { firebaseConfig } from './firebase-config.js?v=32';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -53,12 +53,12 @@ function toast(msg, html) { S.toast = msg || (html ? ' ' : ''); S.toastHtml = ht
 // ---------- start ----------
 async function init() {
   if (params.has('spin')) {
-    const m = await import('./spinlab.js?v=31');
+    const m = await import('./spinlab.js?v=32');
     m.runSpinLab({ esc });
     return;
   }
   if (params.has('story')) {
-    const m = await import('./story.js?v=31');
+    const m = await import('./story.js?v=32');
     m.runStory({ esc, ROSTER: E.ROSTER, shrinkUrl, toast: (t) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); } });
     return;
   }
