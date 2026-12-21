@@ -403,6 +403,15 @@ export async function resetScores(db, code) {
   await db.update(R(code), { scores: null, log: null });
 }
 
+// host: back to Round 1. Keeps players, pics, zone, settings, chat and the album.
+export async function restartGame(db, code) {
+  const round = await db.get(`${R(code)}/round`);
+  if (ACTIVE.includes(effectivePhase(round, db.now()))) return { ok: false, reason: 'Stop this round first, then start over' };
+  await db.update(R(code), { round: null, state: null, teams: null, scores: null, log: null, catches: null, rescues: null, freedBy: null,
+    perks: null, effects: null, jailLock: null, comboUsed: null, pokes: null, epoch: db.now() });
+  return { ok: true };
+}
+
 export function leaderboard(room) {
   const scores = room?.scores || {};
   const players = room?.players || {};

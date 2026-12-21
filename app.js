@@ -1,12 +1,12 @@
-import { firebaseDB, memoryDB } from './db.js?v=38';
-import * as E from './engine.js?v=38';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=38';
-import * as P from './perks.js?v=38';
-import * as PU from './perks-ui.js?v=38';
-import * as FX from './fx.js?v=38';
-import { openZoneEditor, savedZone } from './zone-edit.js?v=38';
-import * as CH from './chat.js?v=38';
-import { firebaseConfig } from './firebase-config.js?v=38';
+import { firebaseDB, memoryDB } from './db.js?v=39';
+import * as E from './engine.js?v=39';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=39';
+import * as P from './perks.js?v=39';
+import * as PU from './perks-ui.js?v=39';
+import * as FX from './fx.js?v=39';
+import { openZoneEditor, savedZone } from './zone-edit.js?v=39';
+import * as CH from './chat.js?v=39';
+import { firebaseConfig } from './firebase-config.js?v=39';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -55,12 +55,12 @@ function toast(msg, html) { S.toast = msg || (html ? ' ' : ''); S.toastHtml = ht
 // ---------- start ----------
 async function init() {
   if (params.has('spin')) {
-    const m = await import('./spinlab.js?v=38');
+    const m = await import('./spinlab.js?v=39');
     m.runSpinLab({ esc });
     return;
   }
   if (params.has('story')) {
-    const m = await import('./story.js?v=38');
+    const m = await import('./story.js?v=39');
     m.runStory({ esc, ROSTER: E.ROSTER, shrinkUrl, toast: (t) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); } });
     return;
   }
@@ -535,7 +535,7 @@ function renderModal(force) {
     key = em.key; html = em.html;
   } else if (S.userModal) {
     key = 'user' + S.userModal.key; html = S.userModal.html;
-  } else if (r && phase() === 'hide' && !S.seen['safe' + S.code + r.n] && st && st.status !== 'watch') {
+  } else if (r && phase() === 'hide' && !S.seen['safe' + S.code + (S.room.epoch || '') + r.n] && st && st.status !== 'watch') {
     key = 'safe' + r.n;
     html = `<div class="card"><p class="label gold">ROUND ${r.n} · SAFETY CHECK</p><h2>BEFORE YOU RUN</h2>
       <div class="list soft"><p class="soft">Stay off the streets and parking lots.</p><p class="soft">No climbing. Stay away from the water.</p><p class="soft">Don't go inside the swim center.</p><p class="soft">Gentle tags only. No tackling.</p><p class="soft">Keep it quiet, there are houses next door.</p></div>
@@ -601,7 +601,8 @@ function moreMenu() {
        <button class="btn ghost sm" data-act="add-name">ADD A NAME</button>
        <button class="btn ghost sm" data-act="release">LET SOMEONE REJOIN (NEW PHONE)</button>
        <button class="btn ghost sm" data-act="give-host">MAKE SOMEONE ELSE HOST</button>
-       <button class="btn ghost sm" data-act="reset">RESET SCORES</button>`
+       <button class="btn ghost sm" data-act="reset">RESET SCORES</button>
+       <button class="btn coral sm" data-act="restart">START OVER AT ROUND 1</button>`
     : (S.pid === 'jeran' ? `<button class="btn ghost sm" data-act="take-host">TAKE OVER AS HOST</button>` : '');
   openModal('more', `<div class="card"><p class="label cyan">MORE</p>${hostOpts}
     <button class="btn ghost sm" data-act="album">SELFIE ALBUM</button>
@@ -720,7 +721,7 @@ document.addEventListener('click', async (ev) => {
       case 'catch-no': await E.answerCatch(db, code, S.pid, false); break;
       case 'rescue-yes': await E.answerRescue(db, code, S.pid, true); break;
       case 'rescue-no': await E.answerRescue(db, code, S.pid, false); break;
-      case 'safe-ok': S.seen['safe' + code + el.dataset.n] = 1; saveSeen(); renderModal(true); break;
+      case 'safe-ok': S.seen['safe' + code + (S.room.epoch || '') + el.dataset.n] = 1; saveSeen(); renderModal(true); break;
       case 'tut-next': if ((S.tut || 0) < TUT.length - 1) S.tut = (S.tut || 0) + 1; else { S.seen.tut = 1; S.tut = 0; saveSeen(); } renderModal(true); break;
       case 'howto': S.userModal = null; S.seen.tut = 0; S.tut = 0; renderModal(true); break;
       case 'out': openModal('out', `<div class="card" style="text-align:center"><p class="big" style="font-size:24px">SIT OUT THIS ROUND?</p><p class="soft">Bathroom break or done. You're back in next round.</p><div class="grid2"><button class="btn" data-act="out-yes">I'M OUT</button><button class="btn ghost" data-act="close">STAY IN</button></div></div>`); break;
@@ -760,6 +761,10 @@ document.addEventListener('click', async (ev) => {
       case 'give-pick': await E.transferHost(db, code, pid); closeModal(); break;
       case 'take-host': openModal('take', `<div class="card" style="text-align:center"><p class="big" style="font-size:24px">TAKE OVER AS HOST?</p><p class="soft">Only if ${esc(nameOf(S.room.host))}'s phone died.</p><div class="grid2"><button class="btn" data-act="take-yes">YES</button><button class="btn ghost" data-act="close">NO</button></div></div>`); break;
       case 'take-yes': if (S.pid !== 'jeran') { closeModal(); break; } await E.transferHost(db, code, S.pid); closeModal(); break;
+      case 'restart': openModal('restart', `<div class="card" style="text-align:center;border-color:var(--coral)"><p class="big" style="font-size:24px">START OVER AT ROUND 1?</p>
+        <p class="soft">Clears the round count, scores and teams for everyone. This can't be undone.</p><p class="soft">Players, pics, the zone, settings, chat and the album all stay.</p>
+        <div class="grid2"><button class="btn coral" data-act="restart-yes">START OVER</button><button class="btn ghost" data-act="close">NEVER MIND</button></div></div>`); break;
+      case 'restart-yes': { closeModal(); if (!isHost()) break; const r = await E.restartGame(db, code); toast(r.ok ? 'Back to Round 1' : r.reason); break; }
       case 'reset': if (confirm('Reset all scores?')) { await E.resetScores(db, code); } closeModal(); break;
     }
   } catch (e) { toast(e.message || 'Something went wrong'); }
