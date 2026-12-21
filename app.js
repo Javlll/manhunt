@@ -1,12 +1,13 @@
-import { firebaseDB, memoryDB } from './db.js?v=39';
-import * as E from './engine.js?v=39';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=39';
-import * as P from './perks.js?v=39';
-import * as PU from './perks-ui.js?v=39';
-import * as FX from './fx.js?v=39';
-import { openZoneEditor, savedZone } from './zone-edit.js?v=39';
-import * as CH from './chat.js?v=39';
-import { firebaseConfig } from './firebase-config.js?v=39';
+import { firebaseDB, memoryDB } from './db.js?v=40';
+import * as E from './engine.js?v=40';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=40';
+import * as P from './perks.js?v=40';
+import * as PU from './perks-ui.js?v=40';
+import * as FX from './fx.js?v=40';
+import { openZoneEditor, savedZone } from './zone-edit.js?v=40';
+import * as CH from './chat.js?v=40';
+import { startUpdater, VERSION } from './update.js?v=40';
+import { firebaseConfig } from './firebase-config.js?v=40';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -55,12 +56,12 @@ function toast(msg, html) { S.toast = msg || (html ? ' ' : ''); S.toastHtml = ht
 // ---------- start ----------
 async function init() {
   if (params.has('spin')) {
-    const m = await import('./spinlab.js?v=39');
+    const m = await import('./spinlab.js?v=40');
     m.runSpinLab({ esc });
     return;
   }
   if (params.has('story')) {
-    const m = await import('./story.js?v=39');
+    const m = await import('./story.js?v=40');
     m.runStory({ esc, ROSTER: E.ROSTER, shrinkUrl, toast: (t) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); } });
     return;
   }
@@ -608,7 +609,8 @@ function moreMenu() {
     <button class="btn ghost sm" data-act="album">SELFIE ALBUM</button>
     <button class="btn ghost sm" data-act="reprofile">RETAKE PROFILE PIC</button>
     <button class="btn ghost sm" data-act="howto">HOW TO PLAY</button>
-    <button class="link" data-act="close">Close</button></div>`);
+    <button class="link" data-act="close">Close</button>
+    <p class="muted" style="text-align:center;margin:0">Version ${VERSION || 'local'}</p></div>`);
 }
 
 // ---------- selfie album ----------
@@ -967,7 +969,7 @@ async function setupTour() {
     history.replaceState(null, '', `?tour=1&step=${i + 1}`);
     render(); bar();
   }
-const TOUR_CAP = {"Join screen": "Everyone opens one link or scans the QR on the TV. No app download, no accounts.", "Pick your name": "You tap your name from the list. No typing.", "Profile pic selfie": "First thing: a selfie. It becomes your player pic for the night (face check, or pick from Photos).", "Lobby (host view)": "Javi's screen: let people in, sit people out, keep Javi & Michelle apart, perks on/off, round times.", "Waiting to be let in": "Nobody gets in until the host taps Let In.", "Lobby (player view)": "Everyone sees their team, who's here, and the next round's settings.", "How to play": "A quick 4-screen tutorial pops up the first time.", "Safety check": "Before every round: stay off streets, no climbing, stay away from the water.", "Hide time": "2 minutes to hide. Seekers have to stay at the start, and hiders get warned if one leaves early.", "Seeking": "15-minute round, same timer on every phone. Seekers tag, hiders survive and free friends from jail.", "Caught!": "When anyone gets caught, every phone shows their face rising up with a cannon boom. Took a selfie earlier? That's you. RIP.", "Did Jeran tag you": "After a tag, the hider confirms. No answer in 30 seconds counts as caught.", "In jail": "Caught? Wait at jail. Tap I Got Freed if a teammate tags you out, or poke a seeker to negotiate.", "Poke a seeker": "Seekers show up as numbers, not names. Pick one to tap them on the shoulder.", "Poke sent": "You find out who you poked, but only the first letter. The rest is blurred.", "Poke: seeker might": "If the seeker taps On My Way, you get a maybe. If they ignore you, you get nothing.", "Got poked": "The seeker never knows who poked them.", "Did you free": "Either side can start a rescue. The other confirms, or it goes through after 30 seconds.", "Rescue popup": "A free hider tagged you out of jail. Confirm and you're back in the game.", "Selfie camera": "Perks cost a selfie, just your face. The screen turns white like a ring light.", "Spin reel": "Then the slot machine spins. You can only hold one perk, and spin again every 2 minutes.", "Radar": "Seeker perk: see every hider for 10 seconds. Tap the screen to shrink it.", "Your spot was revealed": "If Radar catches you, your whole screen goes red and a fat cat is disappointed in you. Tap to shrink.", "Exposed! (what seekers": "Backfire perk: a hider's spot pings to all the seekers.", "Exposed! (the unlucky": "Bad spin as a hider? Everyone knows where you are. Different cat every time.", "Compass": "Seeker perk: an arrow points at the closest hider for 20 seconds.", "Clone (beta)": "Real timing: a seeker just scanned. You have the whole Radar (15 s) to tap PLACE A CLONE, tap the map, pick a name, DROP. Tap ↻ to retry.", "Radar with a clone": "The seeker sees two Michelles. One is fake. Someone has a clone.", "Ghost Mode prompt": "Hider perk: when a seeker scans, you get 5 seconds to hide from the radar.", "Jingle Bells": "Seeker perk: a random hider's phone plays Jingle Bells and flashes. Good luck hiding.", "Snowed In: caught": "Move while frozen and the GPS catches you. CHEATER. You can't close this one.", "Snowed In": "Backfire: the seeker is frozen for 15 seconds and the hiders get told.", "Invisibility": "Hider perk: 20 seconds where tags don't count. It freezes at 1 second if a seeker is close.", "Hot & Cold": "Seeker perk: hot or cold as you get closer to a hider.", "Closest Seeker (far)": "Hider perk: seeker more than 30 m away? You only get a circle they're somewhere in.", "Closest Seeker (close)": "Within 30 m you see their exact spot, and their phone says they got revealed.", "Chat": "One public chat for everyone. Names show only the first letter, the rest is blurred.", "Seeker Sight": "Hider perk: see where every seeker is.", "Hot Feet: bigger": "Hider perk: your zone gets 50% bigger for 2 minutes. Blue line = yours.", "Hot Feet: gas": "Then green gas slowly fills your extra space back in. Get back inside.", "Gas: live map": "Seeker perk: the whole zone slowly shrinks for everyone. Live map, red dot is you.", "Gas + Jammer": "Jammer: hiders can't use perks for a minute.", "Recruiting": "Seekers can recruit prisoners with a selfie. Jail locks for 1 minute.", "Camping popup": "Seeker in the yellow jail area for 3 minutes gets this. Green resets the timer, red frees everyone in jail. No answer in 1:30 = same as red.", "Camping: what everyone": "Still there when the 1:30 runs out? Every phone gets this, and everyone in jail goes free.", "Camping: the camper": "And the camper is frozen, and knows everyone knows.", "Ghost Mode worked": "Pop-up messages look like this.", "Emergency stop": "Anyone can stop the game. It takes 4 silly confirmations, and everyone sees who did it.", "Round over": "Points for catches, rescues, recruits and surviving. Top 4 plus funny awards.", "Selfie album": "Every selfie from the night gets saved here to laugh at later."};
+const TOUR_CAP = {"Join screen": "Everyone opens one link or scans the QR on the TV. No app download, no accounts.", "Pick your name": "You tap your name from the list. No typing.", "Profile pic selfie": "First thing: a selfie. It becomes your player pic for the night (live camera only).", "Lobby (host view)": "Javi's screen: let people in, sit people out, keep Javi & Michelle apart, perks on/off, round times.", "Waiting to be let in": "Nobody gets in until the host taps Let In.", "Lobby (player view)": "Everyone sees their team, who's here, and the next round's settings.", "How to play": "A quick 4-screen tutorial pops up the first time.", "Safety check": "Before every round: stay off streets, no climbing, stay away from the water.", "Hide time": "2 minutes to hide. Seekers have to stay at the start, and hiders get warned if one leaves early.", "Seeking": "15-minute round, same timer on every phone. Seekers tag, hiders survive and free friends from jail.", "Caught!": "When anyone gets caught, every phone shows their face rising up with a cannon boom. Took a selfie earlier? That's you. RIP.", "Did Jeran tag you": "After a tag, the hider confirms. No answer in 30 seconds counts as caught.", "In jail": "Caught? Wait at jail. Tap I Got Freed if a teammate tags you out, or poke a seeker to negotiate.", "Poke a seeker": "Seekers show up as numbers, not names. Pick one to tap them on the shoulder.", "Poke sent": "You find out who you poked, but only the first letter. The rest is blurred.", "Poke: seeker might": "If the seeker taps On My Way, you get a maybe. If they ignore you, you get nothing.", "Got poked": "The seeker never knows who poked them.", "Did you free": "Either side can start a rescue. The other confirms, or it goes through after 30 seconds.", "Rescue popup": "A free hider tagged you out of jail. Confirm and you're back in the game.", "Selfie camera": "Perks cost a selfie, just your face. The screen turns white like a ring light.", "Spin reel": "Then the slot machine spins. You can only hold one perk, and spin again every 2 minutes.", "Radar": "Seeker perk: see every hider for 10 seconds. Tap the screen to shrink it.", "Your spot was revealed": "If Radar catches you, your whole screen goes red and a fat cat is disappointed in you. Tap to shrink.", "Exposed! (what seekers": "Backfire perk: a hider's spot pings to all the seekers.", "Exposed! (the unlucky": "Bad spin as a hider? Everyone knows where you are. Different cat every time.", "Compass": "Seeker perk: an arrow points at the closest hider for 20 seconds.", "Clone (beta)": "Real timing: a seeker just scanned. You have the whole Radar (15 s) to tap PLACE A CLONE, tap the map, pick a name, DROP. Tap ↻ to retry.", "Radar with a clone": "The seeker sees two Michelles. One is fake. Someone has a clone.", "Ghost Mode prompt": "Hider perk: when a seeker scans, you get 5 seconds to hide from the radar.", "Jingle Bells": "Seeker perk: a random hider's phone plays Jingle Bells and flashes. Good luck hiding.", "Snowed In: caught": "Move while frozen and the GPS catches you. CHEATER. You can't close this one.", "Snowed In": "Backfire: the seeker is frozen for 15 seconds and the hiders get told.", "Invisibility": "Hider perk: 20 seconds where tags don't count. It freezes at 1 second if a seeker is close.", "Hot & Cold": "Seeker perk: hot or cold as you get closer to a hider.", "Closest Seeker (far)": "Hider perk: seeker more than 30 m away? You only get a circle they're somewhere in.", "Closest Seeker (close)": "Within 30 m you see their exact spot, and their phone says they got revealed.", "Chat": "One public chat for everyone. Names show only the first letter, the rest is blurred.", "Seeker Sight": "Hider perk: see where every seeker is.", "Hot Feet: bigger": "Hider perk: your zone gets 50% bigger for 2 minutes. Blue line = yours.", "Hot Feet: gas": "Then green gas slowly fills your extra space back in. Get back inside.", "Gas: live map": "Seeker perk: the whole zone slowly shrinks for everyone. Live map, red dot is you.", "Gas + Jammer": "Jammer: hiders can't use perks for a minute.", "Recruiting": "Seekers can recruit prisoners with a selfie. Jail locks for 1 minute.", "Camping popup": "Seeker in the yellow jail area for 3 minutes gets this. Green resets the timer, red frees everyone in jail. No answer in 1:30 = same as red.", "Camping: what everyone": "Still there when the 1:30 runs out? Every phone gets this, and everyone in jail goes free.", "Camping: the camper": "And the camper is frozen, and knows everyone knows.", "Ghost Mode worked": "Pop-up messages look like this.", "Emergency stop": "Anyone can stop the game. It takes 4 silly confirmations, and everyone sees who did it.", "Round over": "Points for catches, rescues, recruits and surviving. Top 4 plus funny awards.", "Selfie album": "Every selfie from the night gets saved here to laugh at later."};
 const capFor = (t) => { for (const k of Object.keys(TOUR_CAP).sort((a, b) => b.length - a.length)) if (t.startsWith(k)) return TOUR_CAP[k]; return ''; };
   function bar() {
     let b = document.getElementById('tourbar');
@@ -991,4 +993,9 @@ const capFor = (t) => { for (const k of Object.keys(TOUR_CAP).sort((a, b) => b.l
 }
 
 if (DEMO && !TOUR) window.__mh = { S, E };
+startUpdater(() => {
+  if (params.has('story') || params.has('spin') || TOUR) return false;
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '') && !!document.activeElement.value;
+  return typing || !document.getElementById('layer').hidden || (S.room && ['hide', 'seek'].includes(phase()));
+});
 init();
