@@ -1,13 +1,18 @@
 // BETA ONLY. Loaded when a room was made with the ?beta=1 link (or for the ?reel=CODE page).
 // The party game never loads this file. Confession Cam -> re-roll a perk, or plead your way out of jail.
-import * as P from './perks.js?v=45';
-import * as FX from './fx.js?v=45';
-import { question, dare } from './confess.js?v=45';
+import * as P from './perks.js?v=46';
+import * as FX from './fx.js?v=46';
+import { question, dare } from './confess.js?v=46';
 
 let C; // { S, esc, nameOf, now, render, toast, beep, phase, isHost, showReel, faceDetector }
-export function initBeta(ctx) { C = ctx; if (!timer) timer = setInterval(() => flush(), 15000); flush(); }
+// full quality (1080p) turns on once video storage is set up for the project: rooms/SETTINGS/hdVideo = true.
+// Until then videos are smaller, so they can't fill up the game database.
+let hd = false;
+const checkHd = async () => { try { hd = !!(await C.S.db.get('rooms/SETTINGS/hdVideo')) && !!C.S.db.files; } catch (e) {} };
+export function initBeta(ctx) { C = ctx; checkHd(); if (!timer) timer = setInterval(() => flush(), 15000); flush(); }
 const $L = () => document.getElementById('layer');
-const MAX_S = 20, MIN_S = 3;
+const MAX_S = 60, MIN_S = 3;
+const clockS = (s) => `${Math.floor(s / 60)}:${String(Math.max(0, Math.ceil(s % 60)) % 60).padStart(2, '0')}`;
 export const clipRoom = (code) => `rooms/${code}clip`; // its own spot in the database, so the live game never downloads videos
 
 // ---------- buttons that plug into the game ----------
@@ -25,7 +30,7 @@ export function jailBtn() {
   if (why === 'Not right now') return '';
   return `<button class="btn ghost sm" disabled>${C.esc(why.toUpperCase())}</button>`;
 }
-export function savingHtml() { return pending ? `<p class="label gold" style="text-align:center">SAVING ${pending} VIDEO${pending > 1 ? 'S' : ''}. KEEP THE APP OPEN</p>` : ''; }
+export function savingHtml() { return pending ? `<p class="label gold" style="text-align:center">SAVING ${pending} VIDEO${pending > 1 ? 'S' : ''}<span data-clip-pct>${pct ? ` · ${pct}%` : ''}</span>. KEEP THE APP OPEN</p>` : ''; }
 export function lobbyCard() {
   return `<div class="card" style="border-color:var(--gold)"><p class="label gold">BETA ROOM · NOT THE PARTY GAME</p>
     <p class="soft">Extra stuff that's on here: re-roll a perk with a confession video, plead your case from jail, and the highlight reel.</p>
@@ -84,7 +89,7 @@ function confess({ role, kind, title, onDone }) {
     L.hidden = false; L.classList.remove('ringlight');
     L.innerHTML = `<div class="card" style="text-align:center;border-color:var(--gold)">${head}<p class="label">${title} · ${type === 'dare' ? 'DARE' : 'QUESTION'}</p>
       <p class="big face-txt">${esc(opt[type])}</p>
-      <p class="soft">Record yourself, face in it, ${MAX_S} seconds max. Nobody sees it until the highlight reel.</p>
+      <p class="soft">Record yourself, face in it, 1 minute max. Nobody sees it until the highlight reel.</p>
       <button class="btn" data-cc="cam">OPEN THE CAMERA</button>
       <button class="btn ghost sm" data-cc="swap">${type === 'dare' ? 'BACK TO THE QUESTION' : 'GIVE ME A DARE INSTEAD'}</button><button class="link" data-cc="cancel">Never mind</button></div>`;
   }
@@ -96,7 +101,7 @@ function confess({ role, kind, title, onDone }) {
     const v = L.querySelector('video'), msg = L.querySelector('[data-cc-msg]'), b = L.querySelector('[data-cc="rec"]');
     if (typeof MediaRecorder === 'undefined') { msg.textContent = "THIS PHONE CAN'T RECORD VIDEO IN THE BROWSER. UPDATE IT FIRST"; return; }
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 640 }, frameRate: { ideal: 24, max: 30 } }, audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', ...(hd ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 } } : { width: { ideal: 854 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } }) }, audio: true });
     } catch (e) { msg.textContent = 'ALLOW THE CAMERA AND MICROPHONE, THEN TRY AGAIN'; b.disabled = false; b.textContent = 'TRY AGAIN'; b.dataset.cc = 'cam'; return; }
     if (dead) { stopCam(); return; }
     v.srcObject = stream; b.disabled = false; msg.textContent = 'FACE IN THE SHOT, THEN HIT RECORD';
@@ -106,7 +111,7 @@ function confess({ role, kind, title, onDone }) {
     const mime = MIMES.find((m) => { try { return MediaRecorder.isTypeSupported(m); } catch (e) { return false; } });
     const parts = [], t0 = Date.now();
     let face = null; // null = the face check never loaded, so don't nag
-    rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), videoBitsPerSecond: 700000, audioBitsPerSecond: 64000 });
+    rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), videoBitsPerSecond: hd ? 5000000 : 700000, audioBitsPerSecond: hd ? 128000 : 64000 });
     rec.ondataavailable = (e) => { if (e.data?.size) parts.push(e.data); };
     rec.onstop = () => {
       clearInterval(tick);
@@ -123,10 +128,10 @@ function confess({ role, kind, title, onDone }) {
     let n = 0;
     tick = setInterval(() => {
       const el = (Date.now() - t0) / 1000;
-      b.disabled = el < MIN_S; b.textContent = `STOP · ${Math.max(0, Math.ceil(MAX_S - el))}`;
+      b.disabled = el < MIN_S; b.textContent = `STOP · ${clockS(Math.max(0, Math.ceil(MAX_S - el)))} LEFT`;
       msg.textContent = '● RECORDING';
       if (det && ++n % 5 === 0 && face !== true && v.videoWidth) {
-        try { canvas.width = v.videoWidth; canvas.height = v.videoHeight; canvas.getContext('2d').drawImage(v, 0, 0); face = det.detect(canvas).detections.length > 0; } catch (e) {}
+        try { const k = Math.min(1, 480 / Math.max(v.videoWidth, v.videoHeight)); canvas.width = Math.round(v.videoWidth * k); canvas.height = Math.round(v.videoHeight * k); canvas.getContext('2d').drawImage(v, 0, 0, canvas.width, canvas.height); face = det.detect(canvas).detections.length > 0; } catch (e) {}
       }
       if (el >= MAX_S && rec.state === 'recording') rec.stop();
     }, 250);
@@ -140,7 +145,7 @@ function confess({ role, kind, title, onDone }) {
       <div class="grid2"><button class="btn ghost" data-cc="again">DO IT OVER</button><button class="btn mint" data-cc="use">USE IT</button></div></div>`;
     review.done = async () => {
       const id = 'c' + C.now().toString(36) + Math.random().toString(36).slice(2, 7);
-      await keep({ id, code: S.code, blob, meta: { by: S.pid, name: C.nameOf(S.pid), role, round, kind, type, q: opt[type], t: C.now(), dur: Math.round(dur * 10) / 10, mime: blob.type || 'video/mp4', size: blob.size } });
+      await keep({ id, code: S.code, blob, meta: { by: S.pid, name: C.nameOf(S.pid), role, round, kind, type, q: opt[type], t: C.now(), dur: Math.round(dur * 10) / 10, mime: blob.type || 'video/mp4', size: blob.size, ...(hd ? { hd: true } : {}) } });
       close(); flush(); await onDone();
     };
   }
@@ -160,7 +165,7 @@ function confess({ role, kind, title, onDone }) {
 
 // ---------- saving: every video sits on the phone first, then uploads in small pieces in the background,
 // so GPS and catches keep flowing and a dead spot can't lose it ----------
-let timer = null, busy = false, pending = 0;
+let timer = null, busy = false, pending = 0, pct = 0;
 const memClips = new Map();
 function idb() {
   return new Promise((res, rej) => {
@@ -187,9 +192,17 @@ export async function flush() {
     const list = await waiting();
     if (pending !== list.length) { pending = list.length; C.render(); }
     for (const c of list) {
-      const s = await b64(c.blob), n = Math.ceil(s.length / PIECE), base = clipRoom(c.code);
-      for (let i = 0; i < n; i++) await C.S.db.set(`${base}/data/${c.id}/${i}`, s.slice(i * PIECE, (i + 1) * PIECE));
-      await C.S.db.set(`${base}/meta/${c.id}`, { ...c.meta, n });
+      const base = clipRoom(c.code);
+      pct = 0;
+      if (c.meta.hd) {
+        const path = `clips/${c.code}/${c.id}.${c.meta.mime.includes('webm') ? 'webm' : 'mp4'}`;
+        await C.S.db.files.put(path, c.blob, (n) => { pct = n; const el = document.querySelector('[data-clip-pct]'); if (el) el.textContent = ` · ${n}%`; });
+        await C.S.db.set(`${base}/meta/${c.id}`, { ...c.meta, path });
+      } else {
+        const s = await b64(c.blob), n = Math.ceil(s.length / PIECE);
+        for (let i = 0; i < n; i++) await C.S.db.set(`${base}/data/${c.id}/${i}`, s.slice(i * PIECE, (i + 1) * PIECE));
+        await C.S.db.set(`${base}/meta/${c.id}`, { ...c.meta, n });
+      }
       memClips.delete(c.id);
       try { await store('readwrite', (st) => st.delete(c.id)); } catch (e) {}
       pending = Math.max(0, pending - 1); C.render();
@@ -210,15 +223,17 @@ export async function reelItems(db, code) {
 export async function openReel(db, code, onClose, locked) {
   const L = $L(), esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let items = [], i = -1, timerId = null, paused = false, dead = false, wake = null, run = 0;
-  const urls = new Map();
+  const urls = new Map(), ahead = document.createElement('video'); // quietly loads the next video
+  ahead.preload = 'auto'; ahead.muted = true;
   L.hidden = false; L.classList.remove('ringlight');
   L.innerHTML = `<div class="reel"><div class="reel-stage"><video playsinline hidden></video><img alt="" hidden><div class="reel-title"></div></div>
-    <div class="reel-cap" hidden></div><div class="reel-bar"><i></i></div><button class="reel-x" data-r="close" aria-label="Close">&#10005;</button></div>`;
-  const v = L.querySelector('video'), im = L.querySelector('img'), ti = L.querySelector('.reel-title'), cap = L.querySelector('.reel-cap'), bar = L.querySelector('.reel-bar i');
-  const close = () => { dead = true; clearTimeout(timerId); v.pause(); urls.forEach((u) => URL.revokeObjectURL(u)); wake?.release?.().catch(() => {}); L.onclick = null; L.hidden = true; L.innerHTML = ''; onClose?.(); };
+    <div class="reel-cap" hidden></div><div class="reel-bar"><i></i></div><a class="reel-save" target="_blank" rel="noopener" data-r="save" hidden>SAVE</a><button class="reel-x" data-r="close" aria-label="Close">&#10005;</button></div>`;
+  const v = L.querySelector('video'), im = L.querySelector('img'), ti = L.querySelector('.reel-title'), cap = L.querySelector('.reel-cap'), bar = L.querySelector('.reel-bar i'), sv = L.querySelector('.reel-save');
+  const close = () => { dead = true; clearTimeout(timerId); v.pause(); ahead.removeAttribute('src'); urls.forEach((u) => URL.revokeObjectURL(u)); wake?.release?.().catch(() => {}); L.onclick = null; L.hidden = true; L.innerHTML = ''; onClose?.(); };
   const message = (html) => { v.hidden = true; im.hidden = true; cap.hidden = true; ti.hidden = false; ti.innerHTML = html; };
   async function clipUrl(it) {
     if (urls.has(it.k)) return urls.get(it.k);
+    if (it.path) { const u = await db.files.url(it.path); urls.set(it.k, u); return u; }
     const d = await db.get(`${clipRoom(code)}/data/${it.k}`), parts = Array.isArray(d) ? d : Object.keys(d || {}).sort((a, b) => a - b).map((k) => d[k]);
     if (!parts.length) throw new Error('missing');
     const bin = atob(parts.join('')), u8 = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
@@ -227,7 +242,7 @@ export async function openReel(db, code, onClose, locked) {
   const next = () => show(i + 1), later = (ms) => { clearTimeout(timerId); timerId = setTimeout(next, ms); };
   async function show(n) {
     if (dead) return;
-    const me = ++run; clearTimeout(timerId); v.pause(); paused = false; i = Math.max(0, n);
+    const me = ++run; clearTimeout(timerId); v.pause(); sv.hidden = true; paused = false; i = Math.max(0, n);
     bar.style.width = `${Math.min(100, (i / items.length) * 100)}%`;
     if (i >= items.length) { message(`<p class="logo">THAT'S A WRAP</p><button class="btn" data-r="play" style="max-width:280px">PLAY IT AGAIN</button>`); return; }
     const it = items[i];
@@ -235,22 +250,26 @@ export async function openReel(db, code, onClose, locked) {
     else {
       ti.hidden = true; cap.hidden = false;
       cap.innerHTML = `<b>${esc(it.name)}</b><span>${it.round ? `ROUND ${it.round} · ` : ''}${it.media === 'clip' && it.type === 'dare' ? 'DARE' : WHAT[it.kind] || ''}</span>${it.cap ? `<p>${esc(it.cap)}</p>` : ''}`;
-      if (it.media === 'photo') { v.hidden = true; im.hidden = false; im.src = it.img; later(4500); }
+      if (it.media === 'photo') { v.hidden = true; im.hidden = false; im.src = it.img; sv.href = it.img; sv.download = `manhunt-${it.name}-r${it.round || 0}.jpg`; sv.hidden = false; later(4500); }
       else {
         im.hidden = true; v.hidden = false; v.removeAttribute('src');
         try {
           const u = await clipUrl(it); if (me !== run || dead) return;
           v.src = u; v.muted = false; v.onended = next; v.onerror = () => later(400);
-          later(((it.dur || 20) + 4) * 1000); // in case the phone never says "ended"
+          later(15000); // never starts? skip it
+          v.onplaying = () => { if (me === run && !paused) later(((it.dur || 20) - v.currentTime + 5) * 1000); }; // in case the phone never says "ended"
+          v.onwaiting = () => { if (me === run && !paused) later(20000); };
+          sv.href = u; sv.download = `manhunt-${it.name}-r${it.round || 0}.${(it.mime || '').includes('webm') ? 'webm' : 'mp4'}`; sv.hidden = false;
           await v.play().catch(async () => { v.muted = true; await v.play().catch(() => {}); });
         } catch (e) { if (me === run) later(400); }
       }
     }
-    const up = items.slice(i + 1).find((x) => x.media === 'clip'); if (up) clipUrl(up).catch(() => {});
+    const up = items.slice(i + 1).find((x) => x.media === 'clip'); if (up) clipUrl(up).then((u) => { if (up.path && ahead.src !== u) ahead.src = u; }).catch(() => {});
     for (const [k, u] of urls) { const at = items.findIndex((x) => x.k === k); if (at < i - 2) { URL.revokeObjectURL(u); urls.delete(k); } }
   }
   L.onclick = async (ev) => {
     const b = ev.target.closest('[data-r]');
+    if (b?.dataset.r === 'save') { paused = true; clearTimeout(timerId); v.pause(); return; } // the link itself opens the file
     if (b?.dataset.r === 'close') return close();
     if (b?.dataset.r === 'play') { v.load(); try { wake = await navigator.wakeLock?.request('screen'); } catch (e) {} show(0); return; }
     if (i < 0 || i >= items.length) return;

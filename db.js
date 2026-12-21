@@ -84,6 +84,18 @@ export async function firebaseDB(config) {
     },
     on(p, cb) { return dbM.onValue(r(p), (s) => cb(s.val())); },
     now() { return Date.now() + offset; },
+    // big files (beta videos). Goes over its own connection, so uploads never slow down GPS or catches
+    files: (() => {
+      let st = null;
+      const mod = async () => { if (!st) { const m = await import(`https://www.gstatic.com/firebasejs/${V}/firebase-storage.js`); const s = m.getStorage(app); s.maxUploadRetryTime = 120000; st = { m, s }; } return st; };
+      return {
+        async put(path, blob, onPct) {
+          const { m, s } = await mod(), t = m.uploadBytesResumable(m.ref(s, path), blob, { contentType: blob.type || 'video/mp4' });
+          await new Promise((res, rej) => t.on('state_changed', (x) => onPct?.(Math.round((x.bytesTransferred / (x.totalBytes || 1)) * 100)), rej, res));
+        },
+        async url(path) { const { m, s } = await mod(); return m.getDownloadURL(m.ref(s, path)); },
+      };
+    })(),
     onDisconnectSet(p, v) { dbM.onDisconnect(r(p)).set(v); },
   };
 }
