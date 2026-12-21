@@ -1,8 +1,8 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=34';
-import { distM, bearingDeg, centroid, nearJail, JOINVILLE } from './geo.js?v=34';
-import * as FX from './fx.js?v=34';
+import * as P from './perks.js?v=35';
+import { distM, bearingDeg, centroid, nearJail, inCampArea, campArea, JOINVILLE } from './geo.js?v=35';
+import * as FX from './fx.js?v=35';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -95,6 +95,7 @@ export function effectBanners(st) {
   const until = (t) => `<span data-clock="until:${t}"></span>`;
   const lock = P.jailLock(room, now);
   if (lock && lock.by !== me) out.push(`<div class="banner cyan">Jail is guarded: recruiting in progress ${until(lock.until)}</div>`);
+  if (S.campWarn && S.minimized?.[S.campWarn.k]) out.push(`<div class="banner gold pulse" style="justify-content:space-between">LEAVE THE JAIL AREA <span data-clock="until:${now + (S.campWarn.end - Date.now())}"></span></div>`);
   for (const [k, e] of P.activeEffects(room, now)) {
     if (S.minimized?.[k]) {
       if (e.type === 'radar' && st.status === 'free' && now >= e.revealAt && !e.ghosted?.[me]) out.push(revealedMini(k, e, "YOU'VE BEEN REVEALED"));
@@ -245,9 +246,10 @@ export function effectModal(st) {
     if (e.type === 'exposed' && st.role === 'seeker') { const pts = dots((s2, pid) => pid === e.by); return { key: 'exp' + k + pts.sig, min: k, html: radarHtml('A HIDER GOT EXPOSED', pts, 'var(--mint)', e.until, true) }; }
     if (e.type === 'compass' && e.by === me && !(S.hideCompass && S.hideCompass > e.t)) return { key: 'compass' + k, html: compassHtml(e) };
   }
-  if (S.campAsk) return { key: 'camp', html: `<div class="card" style="text-align:center;border-color:var(--gold)"><p class="label gold">JAIL CHECK</p>
-    <p class="big" style="font-size:26px">SEEKER, DON'T CAMP THE JAIL</p>
-    <button class="btn mint" data-act="camp-ok">ALL GOOD, I'M NOT CAMPING</button><button class="btn coral" data-act="camp-red">NAH, I'M DOING MY OWN THING</button></div>` };
+  if (S.campWarn && !S.minimized?.[S.campWarn.k]) return { key: 'campwarn' + S.campWarn.k, min: S.campWarn.k,
+    html: `<div class="card" style="text-align:center;border-color:var(--gold)"><p class="label gold">JAIL CHECK</p>
+    <p class="big" style="font-size:26px">YOU'RE CAMPING THE JAIL</p><p class="soft" style="margin:0">Get out of the jail area before the timer ends, or everyone in jail goes free and you get frozen.</p>
+    <p class="count" data-clock="until:${C.S.db.now() + (S.campWarn.end - Date.now())}"></p><p class="label">TAP ANYWHERE TO SHRINK</p></div>` };
   return null;
 }
 
@@ -308,7 +310,7 @@ async function openClonePlacer(key) {
     <button class="btn cyan" data-cl="drop">DROP CLONE</button>
     <button class="link" data-cl="back">Back to the game</button></div>`;
   let Lf = null, map = null, marker = null;
-  try { const ZE = await import('./zone-edit.js?v=34'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
+  try { const ZE = await import('./zone-edit.js?v=35'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
   const me = S.loc ? [S.loc.lat, S.loc.lng] : null;
   if (Lf && document.getElementById('cl-map')) {
     const host = document.getElementById('cl-map'); host.innerHTML = '';
@@ -455,13 +457,20 @@ export function perkLoop(st) {
     if (!S.outSince) { S.outSince = Date.now(); S.outPing = 0; P.leftZone(S.db, S.code, S.pid).catch(() => {}); if (navigator.vibrate) navigator.vibrate([300, 100, 300]); }
     else if (Date.now() - S.outSince >= P.OUT_GRACE && Date.now() - (S.outPing || 0) >= P.OUT_GRACE) { S.outPing = Date.now(); P.outZonePing(S.db, S.code, S.pid).catch(() => {}); }
   } else if (S.zone !== 'out' || st.status !== 'free') { S.outSince = null; S.outPing = 0; }
-  // camping: seeker inside the jail zone for 60 s straight
+  // camping: seeker in the yellow jail area for 3 min straight gets a 1:30 warning to leave.
+  // Still there when it runs out = everyone in jail goes free + the camper is frozen. Leaving resets the timer.
   const lock = P.jailLock(room, now);
   const jail = room.jail || JOINVILLE.jail;
-  if (st.status === 'seeker' && S.loc && Date.now() - S.locT < 15000 && nearJail(S.loc, jail, S.loc.acc) && !(lock && lock.by === S.pid) && !P.isFrozen(room, S.pid, now)) {
+  const inside = st.status === 'seeker' && S.loc && Date.now() - S.locT < 15000 && inCampArea(S.loc, jail, S.loc.acc) && !(lock && lock.by === S.pid);
+  if (inside && !P.isFrozen(room, S.pid, now)) {
     if (!S.campSince) S.campSince = Date.now();
-    if (Date.now() - S.campSince > P.campSec(room) * 1000 && !S.campAsk) { S.campAsk = true; C.beep(2, 700); }
-  } else if (!S.campAsk) S.campSince = null;
+    const warnAt = S.campSince + P.campSec(room) * 1000, endAt = warnAt + P.campWarnSec(room) * 1000;
+    if (Date.now() >= warnAt && !S.campWarn) { S.campWarn = { at: warnAt, end: endAt, k: 'cw' + S.campSince }; C.beep(3, 700); if (navigator.vibrate) navigator.vibrate([400, 150, 400]); }
+    if (S.campWarn && Date.now() >= S.campWarn.end && !S.campBusted) {
+      S.campBusted = true; S.campWarn = null; S.campSince = null;
+      P.campingRelease(S.db, S.code, S.pid).catch(() => {}).finally(() => { S.campBusted = false; });
+    }
+  } else if (!inside) { S.campSince = null; S.campWarn = null; }
 }
 
 // ---------- camera layer: selfie face check + spin reel ----------

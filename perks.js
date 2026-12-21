@@ -1,7 +1,7 @@
 // Perk wheels, recruiting and the camping check. Same db API as engine.js.
-import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=34';
-import { distM } from './geo.js?v=34';
-export { catchCut } from './engine.js?v=34';
+import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=35';
+import { distM } from './geo.js?v=35';
+export { catchCut } from './engine.js?v=35';
 
 const R = (code) => `rooms/${code}`;
 const SPIN_COOLDOWN = 120000;
@@ -10,7 +10,8 @@ export const isFast = (room) => !!room?.settings?.fast;
 export const spinCooldown = (room) => (room?.settings?.spinSec ? room.settings.spinSec * 1000 : isFast(room) ? 15000 : SPIN_COOLDOWN);
 export const recruitLock = (room) => (isFast(room) ? 20000 : RECRUIT_LOCK);
 export const pokeCooldown = (room) => (isFast(room) ? 10000 : POKE_COOLDOWN);
-export const campSec = (room) => (isFast(room) ? 10 : CAMP_SEC);
+export const campSec = (room) => (isFast(room) ? 20 : CAMP_SEC);
+export const campWarnSec = (room) => (isFast(room) ? 10 : CAMP_WARN);
 
 export const SEEKER_WHEEL = [
   ['radar', 10], ['compass', 10], ['hotcold', 15], ['lastseen', 15], ['jingle', 15], ['jammer', 10], ['gas', 10], ['nothing', 10], ['snowed', 5],
@@ -39,7 +40,7 @@ export const PERK = {
 // how long each effect lasts (ms)
 export const DUR = { lastseen: 10000, radar: 10000, compass: 20000, hotcold: 30000, jingle: 6000, jammer: 60000, gas: 60000, snowed: 15000,
   invis: 20000, sight: 2000, closest: 8000, hotfeet: 165000, exposed: 8000, campfreeze: 20000 };
-export const GHOST_WINDOW = 5000, INVIS_MAX_FREEZE = 15000, RECRUIT_LOCK = 60000, CAMP_SEC = 60;
+export const GHOST_WINDOW = 5000, INVIS_MAX_FREEZE = 15000, RECRUIT_LOCK = 60000, CAMP_SEC = 180, CAMP_WARN = 90;
 const INSTANT = new Set(['nothing', 'snowed', 'exposed']);
 
 export function activeEffects(room, now, type) {

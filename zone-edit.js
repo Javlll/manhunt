@@ -1,6 +1,6 @@
 // Host-only zone + jail editor on a satellite map. Saves to the room (every phone updates live)
 // and to this phone, so the next room Javi hosts starts with the same zone.
-import { JOINVILLE, zoneStatus, distM, JAIL_RADIUS_M } from './geo.js?v=34';
+import { JOINVILLE, zoneStatus, distM, JAIL_RADIUS_M, campArea } from './geo.js?v=35';
 
 const LS = 'mh-zone';
 export function savedZone() {
@@ -41,7 +41,7 @@ export async function openZoneEditor(S, toast) {
   L0.hidden = false;
   L0.innerHTML = `<div class="card ze">
     <p class="label cyan">HOST ONLY · EDIT ZONE</p>
-    <p class="soft ze-help">Drag the gold dots to move corners. Drag the blue jail. Blue dot = you.</p>
+    <p class="soft ze-help">Drag the gold dots to move corners. Drag the blue jail. Yellow dashed = no-camping area. Blue dot = you.</p>
     <div id="ze-status" class="label gold">GETTING YOUR LOCATION…</div>
     <div id="ze-map"><p class="muted" style="padding:20px">Loading map…</p></div>
     <div class="grid2">
@@ -59,7 +59,7 @@ export async function openZoneEditor(S, toast) {
 
   try { await loadLeaflet(); } catch (e) { document.getElementById('ze-map').innerHTML = `<p class="coral" style="padding:20px">${e.message}</p>`; }
   const Lf = window.L;
-  let map = null, poly, jailC, jailM, meM, meC, corners = [];
+  let map = null, poly, jailC, jailM, meM, meC, campP, corners = [];
   const ll = (p) => [p.lat, p.lng];
 
   function snapshot() { E.history.push(JSON.stringify({ zone: E.zone, jail: E.jail })); if (E.history.length > 30) E.history.shift(); }
@@ -68,7 +68,7 @@ export async function openZoneEditor(S, toast) {
   function drawShape() {
     if (!map) return;
     poly.setLatLngs(E.zone.map(ll));
-    jailC.setLatLng(ll(E.jail)); jailC.setRadius(E.jail.r); jailM.setLatLng(ll(E.jail));
+    jailC.setLatLng(ll(E.jail)); jailC.setRadius(E.jail.r); jailM.setLatLng(ll(E.jail)); campP.setLatLngs(campArea(E.jail).map(ll));
     corners.forEach((m) => m.remove()); corners = [];
     E.zone.forEach((p, i) => {
       const m = Lf.marker(ll(p), {
@@ -104,10 +104,11 @@ export async function openZoneEditor(S, toast) {
     map = Lf.map(host, { zoomControl: true, attributionControl: true });
     Lf.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Imagery © Esri' }).addTo(map);
     poly = Lf.polygon(E.zone.map(ll), { color: '#FFD23F', weight: 4, fillColor: '#FFD23F', fillOpacity: 0.12 }).addTo(map);
+    campP = Lf.polygon(campArea(E.jail).map(ll), { color: '#FFD23F', weight: 2, dashArray: '6 5', fillColor: '#FFD23F', fillOpacity: 0.18, interactive: false }).addTo(map);
     jailC = Lf.circle(ll(E.jail), { radius: E.jail.r, color: '#4CC9F0', weight: 3, fillColor: '#4CC9F0', fillOpacity: 0.3, interactive: false }).addTo(map);
     jailM = Lf.marker(ll(E.jail), { draggable: true, icon: Lf.divIcon({ className: '', html: '<div class="ze-jail">JAIL</div>', iconSize: [52, 26], iconAnchor: [26, 13] }) }).addTo(map);
     jailM.on('dragstart', snapshot);
-    jailM.on('drag', (ev) => { const q = ev.target.getLatLng(); E.jail = { ...E.jail, lat: q.lat, lng: q.lng }; jailC.setLatLng(q); });
+    jailM.on('drag', (ev) => { const q = ev.target.getLatLng(); E.jail = { ...E.jail, lat: q.lat, lng: q.lng }; jailC.setLatLng(q); campP.setLatLngs(campArea(E.jail).map(ll)); });
     jailM.on('dragend', changed);
     map.on('click', (ev) => { if (E.mode !== 'add') return; snapshot(); E.zone = insertPoint(E.zone, { lat: ev.latlng.lat, lng: ev.latlng.lng }); changed(); });
     map.fitBounds(poly.getBounds(), { padding: [20, 20] });

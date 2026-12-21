@@ -42,6 +42,18 @@ try {
   if (saved && saved.zone?.length >= 3 && saved.jail) { JOINVILLE.zone = saved.zone; JOINVILLE.jail = saved.jail; }
 } catch (e) {}
 
+// The no-camping area (the yellow infield Javi marked around the jail), in meters east/north of the jail.
+// It moves with the jail if the jail is moved.
+const CAMP_SHAPE = [[-5.4, 29], [4.5, 29.4], [13.9, 25.8], [20, 19.5], [25, 13.2], [28, 5.4], [17.9, -4.1], [12.4, -10.4],
+  [0, -14.3], [-5.4, -13.5], [-12.8, -5.7], [-19.9, 6.1], [-21.5, 15.6], [-17.6, 22.7], [-11.3, 26.6]];
+export function campArea(jail) {
+  return CAMP_SHAPE.map(([e, n]) => ({ lat: jail.lat + n / M_PER_LAT, lng: jail.lng + e / M_PER_LNG }));
+}
+// a seeker counts as "at the jail" inside that area, or inside the jail circle itself
+export function inCampArea(p, jail, accuracy = 10) {
+  return inPolygon(p, campArea(jail)) || nearJail(p, jail, accuracy);
+}
+
 export function inPolygon(p, poly) {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
