@@ -1,8 +1,8 @@
 // Story mode (?story=1): a TikTok-style walk through every feature, with short timers.
-import * as FX from './fx.js?v=37';
-import * as PU from './perks-ui.js?v=37';
-import * as P from './perks.js?v=37';
-import { JOINVILLE } from './geo.js?v=37';
+import * as FX from './fx.js?v=38';
+import * as PU from './perks-ui.js?v=38';
+import * as P from './perks.js?v=38';
+import { JOINVILLE } from './geo.js?v=38';
 
 export function runStory({ esc, ROSTER, shrinkUrl, toast }) {
   const me = { name: 'Michelle', avatar: null };
@@ -42,7 +42,7 @@ export function runStory({ esc, ROSTER, shrinkUrl, toast }) {
     // ---------- getting caught ----------
     { sec: 'GETTING CAUGHT', t: 'DID JERAN TAG YOU?', c: "After a tag, the hider's phone asks. No answer in 30 seconds counts as caught.", body: () => `<div class="card" style="border-color:var(--coral);text-align:center"><p class="big">DID JERAN<br>TAG YOU?</p><p class="count" data-s="clk">30</p><div class="grid2"><button class="btn coral" data-s="yeah">YEAH</button><button class="btn ghost" data-s="nope">NOPE</button></div></div><p class="soft" data-s="out" style="text-align:center"></p>`, enter: () => { let v = 30; every(() => { v = Math.max(0, v - 1); if ($('[data-s="clk"]')) $('[data-s="clk"]').textContent = v; }, 200); } },
     { sec: 'GETTING CAUGHT', t: 'THE FALLEN', c: 'When anyone gets caught, the cannon fires and their face shows up in the night sky on every phone. Like the tributes in the Hunger Games.', body: () => btn('PLAY IT'), act: () => FX.fallen({ name: esc(me.name.toUpperCase()), by: esc(rnd(friends)), avatar: me.avatar, initials: esc(me.name[0]), team: 'TEAM MISTLETOE', round: 2 }) },
-    { sec: 'GETTING CAUGHT', t: 'JAIL', c: 'Caught? Wait at jail. A teammate can tag you out. Tap I Got Freed and they confirm.', body: () => `<div class="card" style="text-align:center;border-color:var(--coral)"><p class="big">IN JAIL</p><p class="soft">Wait at jail. A teammate can tag you out.</p></div><div data-s="out"></div>${btn('I GOT FREED', 'mint')}`, act: () => { $('[data-s="out"]').innerHTML = `<div class="banner cyan">Waiting for Tami to confirm...</div>`; later(() => { $('[data-s="out"]').innerHTML = `<div class="banner gold" style="font-size:22px;justify-content:center">TAMI FREED YOU! RUN!</div>`; FX.play('ding'); }, 1600); } },
+    { sec: 'GETTING CAUGHT', t: 'JAIL', c: 'Caught? Wait at jail. A teammate can tag you out, but each hider only gets 1 jailbreak per round. Tap I Got Freed and they confirm.', body: () => `<div class="card" style="text-align:center;border-color:var(--coral)"><p class="big">IN JAIL</p><p class="soft">Wait at jail. A teammate can tag you out.</p></div><div data-s="out"></div>${btn('I GOT FREED', 'mint')}`, act: () => { $('[data-s="out"]').innerHTML = `<div class="banner cyan">Waiting for Tami to confirm...</div>`; later(() => { $('[data-s="out"]').innerHTML = `<div class="banner gold" style="font-size:22px;justify-content:center">TAMI FREED YOU! RUN!</div>`; FX.play('ding'); }, 1600); } },
     { sec: 'GETTING CAUGHT', t: 'POKE A SEEKER', c: "Want to switch sides? Poke a seeker to negotiate. They don't know who poked them. You only get their first letter.", body: () => `<div class="grid2">${[1, 2, 3, 4, 5].map((n) => `<button class="chip" style="justify-content:center;font-family:var(--hd);font-size:18px" data-s="poke" data-n="${n}">SEEKER ${n}</button>`).join('')}</div><p data-s="out" class="soft" style="text-align:center;font-size:20px"></p>` },
     { sec: 'GETTING CAUGHT', t: 'RECRUITED', c: 'Seekers can recruit prisoners. Jail locks for 1 minute, they take a selfie together, and you switch teams.', body: () => `<div data-s="out"><div class="role hider" style="flex-direction:column;gap:10px;padding:18px">${face(90)}<h1 style="font-size:24px">HIDER (IN JAIL)</h1></div></div>${btn('GET RECRUITED')}`, act: () => { $('[data-s="out"]').innerHTML = `<div class="role seeker" style="flex-direction:column;gap:10px;padding:18px">${face(90)}<p class="label" style="color:var(--bg)">TEAM CANDY CANE</p><h1 style="font-size:28px">YOU'RE A SEEKER NOW</h1></div>`; FX.play('ding'); } },
     // ---------- perks ----------

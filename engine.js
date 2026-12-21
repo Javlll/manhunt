@@ -153,7 +153,7 @@ export async function startRound(db, code, { reshuffle = false, keepApart = [], 
       ? { role, status: 'seeker' }
       : { role, status: 'free', freeSince: seekStart, freeMs: 0 };
   });
-  await db.update(R(code), { teams, state, catches: null, rescues: null, perks: null, effects: null, jailLock: null, comboUsed: null, pokes: null });
+  await db.update(R(code), { teams, state, catches: null, rescues: null, freedBy: null, perks: null, effects: null, jailLock: null, comboUsed: null, pokes: null });
   await log(db, code, `Round ${round.n}: Team ${TEAM_NAME[seekTeam]} seeks`);
   return round;
 }
@@ -250,11 +250,18 @@ export async function answerCatch(db, code, hiderPid, yes, how = 'hider') {
 }
 
 // ---------- rescues (free hider tags a prisoner at jail, prisoner confirms) ----------
+// one jailbreak per hider per round. Used = a confirmed rescue; a pending one also blocks starting another.
+const ONE_BREAK = 'Only one jailbreak per round';
+export const breakUsed = (room, pid) => !!room?.freedBy?.[pid];
+const breakPending = (room, pid, except) => Object.entries(room?.rescues || {}).some(([p, r]) => p !== except && r.status === 'pending' && r.rescuer === pid);
+
 export async function rescue(db, code, rescuerPid, prisonerPid) {
   const room = await db.get(R(code));
   const now = db.now();
   if (effectivePhase(room?.round, now) !== 'seek') return { ok: false, reason: 'Not during seeking' };
   if (room.state?.[rescuerPid]?.status !== 'free') return { ok: false, reason: 'Only free hiders can rescue' };
+  if (breakUsed(room, rescuerPid)) return { ok: false, reason: `You already used yours. ${ONE_BREAK}` };
+  if (breakPending(room, rescuerPid, prisonerPid)) return { ok: false, reason: `You're already freeing someone. ${ONE_BREAK}` };
   if (room.state?.[prisonerPid]?.status !== 'jail') return { ok: false, reason: 'They are not in jail' };
   if (room.jailLock && now < room.jailLock.until) return { ok: false, reason: 'Jail is guarded: recruiting in progress' };
   let reason = '';
@@ -272,6 +279,7 @@ export async function rescueClaim(db, code, prisonerPid, rescuerPid) {
   if (effectivePhase(room?.round, now) !== 'seek') return { ok: false, reason: 'Not during seeking' };
   if (room.state?.[prisonerPid]?.status !== 'jail') return { ok: false, reason: "You're not in jail" };
   if (room.state?.[rescuerPid]?.status !== 'free') return { ok: false, reason: 'They are not a free hider' };
+  if (breakUsed(room, rescuerPid) || breakPending(room, rescuerPid, prisonerPid)) return { ok: false, reason: `They already freed someone. ${ONE_BREAK}` };
   if (room.jailLock && now < room.jailLock.until) return { ok: false, reason: 'Jail is guarded: recruiting in progress' };
   let reason = '';
   const res = await db.tx(`${R(code)}/rescues/${prisonerPid}`, (cur) => {
@@ -292,13 +300,16 @@ export async function answerRescue(db, code, prisonerPid, yes) {
   if (!res.committed || !yes) return res.committed;
   const room = await db.get(R(code));
   if (effectivePhase(room.round, now) !== 'seek' || room.state?.[rescuer]?.status !== 'free') return false;
+  // claim the rescuer's one jailbreak first, so two confirms at once can't both count
+  const slot = await db.tx(`${R(code)}/freedBy/${rescuer}`, (cur) => (cur ? undefined : prisonerPid));
+  if (!slot.committed) { await db.set(`${R(code)}/rescues/${prisonerPid}/status`, 'no'); return false; }
   let freed = false;
   await db.tx(`${R(code)}/state/${prisonerPid}`, (st) => {
     if (!st || st.status !== 'jail') return undefined;
     freed = true;
     return { ...st, status: 'free', freeSince: now, caughtAt: null, caughtBy: null };
   });
-  if (!freed) return false;
+  if (!freed) { await db.remove(`${R(code)}/freedBy/${rescuer}`); return false; }
   await bump(db, code, rescuer, { pts: POINTS.rescue, rescues: 1 });
   await log(db, code, `${await nameOf(db, code, rescuer)} freed ${await nameOf(db, code, prisonerPid)}!`);
   return true;

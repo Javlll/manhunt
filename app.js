@@ -1,12 +1,12 @@
-import { firebaseDB, memoryDB } from './db.js?v=37';
-import * as E from './engine.js?v=37';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=37';
-import * as P from './perks.js?v=37';
-import * as PU from './perks-ui.js?v=37';
-import * as FX from './fx.js?v=37';
-import { openZoneEditor, savedZone } from './zone-edit.js?v=37';
-import * as CH from './chat.js?v=37';
-import { firebaseConfig } from './firebase-config.js?v=37';
+import { firebaseDB, memoryDB } from './db.js?v=38';
+import * as E from './engine.js?v=38';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=38';
+import * as P from './perks.js?v=38';
+import * as PU from './perks-ui.js?v=38';
+import * as FX from './fx.js?v=38';
+import { openZoneEditor, savedZone } from './zone-edit.js?v=38';
+import * as CH from './chat.js?v=38';
+import { firebaseConfig } from './firebase-config.js?v=38';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -55,12 +55,12 @@ function toast(msg, html) { S.toast = msg || (html ? ' ' : ''); S.toastHtml = ht
 // ---------- start ----------
 async function init() {
   if (params.has('spin')) {
-    const m = await import('./spinlab.js?v=37');
+    const m = await import('./spinlab.js?v=38');
     m.runSpinLab({ esc });
     return;
   }
   if (params.has('story')) {
-    const m = await import('./story.js?v=37');
+    const m = await import('./story.js?v=38');
     m.runStory({ esc, ROSTER: E.ROSTER, shrinkUrl, toast: (t) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); } });
     return;
   }
@@ -443,8 +443,9 @@ function gameView(ph) {
     main = `${mine.map(([h]) => `<div class="banner cyan">Waiting for ${esc(nameOf(h))} to confirm (<span data-clock="catch:${h}"></span>s)</div>`).join('')}
       <button class="btn" data-act="tag" ${ph !== 'seek' ? 'disabled' : ''}>${ph === 'seek' ? 'I TAGGED SOMEONE' : 'STAY AT THE START'}</button>`;
   } else if (st.role === 'hider') {
-    main = `<button class="btn mint" data-act="free" ${ph !== 'seek' || !jailed.length ? 'disabled' : ''}>FREE SOMEONE FROM JAIL</button>
-      <p class="muted" style="text-align:center">${jailed.length ? 'Go to jail and tag them, then tap this.' : 'Nobody is in jail right now.'}</p>`;
+    const used = room.freedBy?.[S.pid];
+    main = `<button class="btn mint" data-act="free" ${used || ph !== 'seek' || !jailed.length ? 'disabled' : ''}>${used ? 'JAILBREAK USED' : 'FREE SOMEONE FROM JAIL'}</button>
+      <p class="muted" style="text-align:center">${used ? `You freed ${esc(nameOf(used))}. One jailbreak per round.` : (jailed.length ? 'Go to jail and tag them, then tap this.' : 'Nobody is in jail right now.') + ' You can only free 1 person per round.'}</p>`;
   }
   return `<div class="screen">
     <div class="row between"><p class="label">ROUND ${room.round.n}</p><p class="label">YOU: ${esc(me().name.toUpperCase())}</p></div>
@@ -557,7 +558,7 @@ function renderModal(force) {
 const TUT = [
   ['YOUR TEAM', 'The colored box at the top says if you are a SEEKER (red) or a HIDER (green). Teams change between rounds.'],
   ['TAGGING', 'Seekers: after a gentle tag, tap I TAGGED SOMEONE and pick who. Their phone asks them to confirm. No answer in 30 seconds counts as caught.'],
-  ['JAIL + EXITS', 'Caught? Walk to jail. A free teammate can tag you out. Bathroom or done? Tap I\'m out. Emergency? Tap Stop game.'],
+  ['JAIL + EXITS', 'Caught? Walk to jail. A free teammate can tag you out, but each hider can only free 1 person per round. Bathroom or done? Tap I\'m out. Emergency? Tap Stop game.'],
   ['PERKS', 'When perks are on, take a selfie to spin the wheel (just your face). Hold 1 perk, spin again every 2 minutes. Seekers can recruit prisoners with a selfie at jail. Selfies go to the party album.'],
 ];
 function tutorialHtml(i) {
@@ -727,7 +728,8 @@ document.addEventListener('click', async (ev) => {
       case 'stop': stopStep(0); break;
       case 'stop-next': { const i = +el.dataset.i; if (i < 3) stopStep(i + 1); else { closeModal(); await E.emergencyStop(db, code, S.pid); } break; }
       case 'freed': {
-        const free = Object.entries(S.room.state || {}).filter(([, v]) => v.status === 'free').map(([p]) => [p, nameOf(p)]);
+        const free = Object.entries(S.room.state || {}).filter(([p, v]) => v.status === 'free' && !E.breakUsed(S.room, p)).map(([p]) => [p, nameOf(p)]);
+        if (!free.length) { toast('Every free hider already used their one jailbreak'); break; }
         chooser('WHO FREED YOU?', 'THEY CONFIRM ON THEIR PHONE', free, 'freed-pick'); break;
       }
       case 'freed-pick': { closeModal(); const r = await E.rescueClaim(db, code, S.pid, pid); toast(r.ok ? `Waiting for ${nameOf(pid)} to confirm` : r.reason); break; }
