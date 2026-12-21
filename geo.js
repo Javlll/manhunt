@@ -24,12 +24,14 @@ function px(x, y) {
 
 export const JOINVILLE = {
   name: 'Joinville Park',
-  // Javi's zone + jail, set by walking the park with the zone editor (room MMKY, Dec 20 2026)
-  zone: [{ lat: 37.567207, lng: -122.294744 }, { lat: 37.567386, lng: -122.294489 }, { lat: 37.56774, lng: -122.293525 },
-         { lat: 37.56782, lng: -122.293139 }, { lat: 37.567401, lng: -122.292067 }, { lat: 37.566799, lng: -122.292334 },
-         { lat: 37.566193, lng: -122.292567 }, { lat: 37.565625, lng: -122.292773 }, { lat: 37.565624, lng: -122.294991 },
-         { lat: 37.566215, lng: -122.294104 }, { lat: 37.566769, lng: -122.294354 }],
-  jail: { lat: 37.566754, lng: -122.293623, r: 21 },
+  // Javi's zone + jail, set by walking the park with the zone editor (room MMKY, Dec 20 2026, second edit)
+  zone: [{ lat: 37.567207, lng: -122.294744 }, { lat: 37.567386, lng: -122.294489 }, { lat: 37.56728, lng: -122.294354 },
+         { lat: 37.567482, lng: -122.294101 }, { lat: 37.567716, lng: -122.293662 }, { lat: 37.567851, lng: -122.293124 },
+         { lat: 37.567587, lng: -122.292683 }, { lat: 37.567401, lng: -122.292067 }, { lat: 37.566799, lng: -122.292334 },
+         { lat: 37.566193, lng: -122.292567 }, { lat: 37.565596, lng: -122.292704 }, { lat: 37.565599, lng: -122.294304 },
+         { lat: 37.565602, lng: -122.294959 }, { lat: 37.565933, lng: -122.294978 }, { lat: 37.565925, lng: -122.294254 },
+         { lat: 37.566333, lng: -122.294083 }, { lat: 37.566769, lng: -122.294354 }],
+  jail: { lat: 37.566677, lng: -122.293632, r: 13 },
   noGo: [px(300, 1460), px(560, 1460), px(560, 1890), px(300, 1890)], // swim center building
 };
 

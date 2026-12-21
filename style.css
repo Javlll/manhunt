@@ -172,3 +172,7 @@ body.storymode{overflow:hidden}
 .sl-name{font-family:var(--hd);font-size:15px}.sl-num{font-family:var(--px);font-size:11px;color:#C9C3EA}
 .sl-bar{position:relative;height:10px;background:#15112D;border:2px solid #000;border-radius:4px;margin-top:4px;overflow:visible}
 .sl-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:2px}.sl-bar b{position:absolute;top:-4px;width:3px;height:14px;background:#fff;border:1px solid #000;transform:translateX(-1px)}
+.chat-prev{display:flex;flex-direction:column;gap:6px;border-top:2px dashed #2A2350;padding-top:8px}
+.chat-line{margin:0;font-size:14px;line-height:1.4;word-break:break-word}.chat-line b{color:var(--gold)}.chat-line b.you{color:var(--cyan)}
+.chat .chat-list{height:46dvh;min-height:220px;overflow-y:auto;background:#15112D;border:3px solid #000;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px}
+.chat-tag{font-family:var(--px);font-size:9px;padding:2px 5px;border-radius:4px;margin-right:6px;color:var(--bg)}.chat-tag.seeker{background:var(--coral)}.chat-tag.hider{background:var(--mint)}
