@@ -1,13 +1,14 @@
-import { firebaseDB, memoryDB } from './db.js?v=42';
-import * as E from './engine.js?v=42';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=42';
-import * as P from './perks.js?v=42';
-import * as PU from './perks-ui.js?v=42';
-import * as FX from './fx.js?v=42';
-import { openZoneEditor, savedZone } from './zone-edit.js?v=42';
-import * as CH from './chat.js?v=42';
-import { startUpdater, VERSION } from './update.js?v=42';
-import { firebaseConfig } from './firebase-config.js?v=42';
+import { firebaseDB, memoryDB } from './db.js?v=43';
+import * as E from './engine.js?v=43';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=43';
+import { FACES } from './faces.js?v=43';
+import * as P from './perks.js?v=43';
+import * as PU from './perks-ui.js?v=43';
+import * as FX from './fx.js?v=43';
+import { openZoneEditor, savedZone } from './zone-edit.js?v=43';
+import * as CH from './chat.js?v=43';
+import { startUpdater, VERSION } from './update.js?v=43';
+import { firebaseConfig } from './firebase-config.js?v=43';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -56,12 +57,12 @@ function toast(msg, html) { S.toast = msg || (html ? ' ' : ''); S.toastHtml = ht
 // ---------- start ----------
 async function init() {
   if (params.has('spin')) {
-    const m = await import('./spinlab.js?v=42');
+    const m = await import('./spinlab.js?v=43');
     m.runSpinLab({ esc });
     return;
   }
   if (params.has('story')) {
-    const m = await import('./story.js?v=42');
+    const m = await import('./story.js?v=43');
     m.runStory({ esc, ROSTER: E.ROSTER, shrinkUrl, toast: (t) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); } });
     return;
   }
@@ -141,6 +142,8 @@ function loop() {
     if (ph === 'over' && ['hide', 'seek'].includes(S.prevPhase)) beep(4, 520);
     S.prevPhase = ph; S.prevN = n;
     ['hide', 'seek'].includes(ph) ? keepAwake() : letSleep();
+    if (roundOn() && S.album) { S.album = null; renderAlbum(); } // the album closes when a round starts
+    if (roundOn()) { S.snd = null; FX.stopSound(); }
     render();
   }
   // catch reminder buzz at 15 s
@@ -156,7 +159,7 @@ function loop() {
   locWatchdog(); reportReady();
   document.querySelectorAll('[data-jaildist]').forEach((el) => { el.textContent = jailDist(); });
   try { PU.perkLoop(st); } catch (e) { console.error(e); }
-  FX.updateGasMap(S.loc);
+  try { PU.gasTick(); } catch (e) { console.error(e); }
   try { checkFallen(); } catch (e) { console.error(e); }
   if (S.loc && Date.now() - (S.zoneT || 0) > 2000) {
     S.zoneT = Date.now();
@@ -164,7 +167,7 @@ function loop() {
     if (z !== S.zone) { S.zone = z; render(); }
   }
   const sig = JSON.stringify([P.activeEffects(S.room, now()).map(([k, e]) => k + (e.frozenAt ? 'f' : '') + (now() >= (e.revealAt || 0) ? 'r' : '')),
-    P.jailLock(S.room, now())?.until || 0, S.room.perks?.[S.pid]?.held || '', P.spinBlock(S.room, S.pid, now()) === '', iAmAtJail(),
+    P.jailLock(S.room, now())?.until || 0, S.room.perks?.[S.pid]?.held || '', P.spinBlock(S.room, S.pid, now()) === '', iAmAtJail(), PU.campClock(st), S.campWarn?.k || '',
     ['hide', 'seek'].includes(ph) || DEMO ? '' : JSON.stringify([E.notReady(S.room, now()), myMissing()])]);
   if (sig !== S.effSig) { S.effSig = sig; render(); }
   if (S.room.settings?.perks && ph === 'seek' && !S.detPre) { S.detPre = 1; PU.preloadDetector(); }
@@ -244,14 +247,15 @@ function myMissing() {
   if (!S.loc || Date.now() - S.locT > 60000) out.push('location');
   if (!PU.camOK()) out.push('camera');
   if (!PU.motionOK()) out.push('compass');
+  if (!PU.soundOK()) out.push('sound');
   return out;
 }
 function reportReady() {
   if (DEMO || !S.room || !me()?.approved) return;
   // got a location before joining? send it now instead of waiting for the next GPS update
   if (S.loc && Date.now() - S.locT < 60000 && !((S.room.locs?.[S.pid]?.t || 0) >= S.loc.t) && Date.now() - (S.lastSent || 0) > 3000) sendLoc();
-  const mine = { cam: PU.camOK(), motion: PU.motionOK() }, cur = S.room.ready?.[S.pid];
-  if (cur && !!cur.cam === mine.cam && !!cur.motion === mine.motion) return;
+  const mine = { cam: PU.camOK(), motion: PU.motionOK(), sound: PU.soundOK() }, cur = S.room.ready?.[S.pid];
+  if (cur && !!cur.cam === mine.cam && !!cur.motion === mine.motion && !!cur.sound === mine.sound) return;
   if (Date.now() - (S.readyT || 0) < 2000) return;
   S.readyT = Date.now();
   S.db.set(`rooms/${S.code}/ready/${S.pid}`, { ...mine, t: now() }).catch(() => {});
@@ -266,6 +270,32 @@ async function allowAll() {
   }
   S.askedAll = true; S.readyT = 0; reportReady(); render();
 }
+// ---------- sound test: plays the 3 sounds that matter, then asks if you heard them ----------
+const SND = [['jingle', 'JINGLE BELLS', 3500], ['reveal', 'THE ALARM', 2100], ['cannon', 'THE CANNON', 2600]];
+async function soundTest() {
+  const run = S.sndRun = (S.sndRun || 0) + 1;
+  for (let i = 0; i < SND.length; i++) {
+    S.snd = { state: 'play', i }; render();
+    const ok = await FX.playTest(SND[i][0]);
+    if (run !== S.sndRun || !S.snd) return;
+    if (!ok) { S.snd = { state: 'no' }; render(); return; }
+    await new Promise((r) => setTimeout(r, SND[i][2]));
+    if (run !== S.sndRun || !S.snd) return;
+  }
+  FX.stopSound(); S.snd = { state: 'ask' }; render();
+}
+function soundCard() {
+  if ((DEMO && !S.tourReady) || (PU.soundOK() && !S.snd)) return '';
+  const x = S.snd || {};
+  let body;
+  if (x.state === 'play') body = `<p class="soft">Now playing...</p><div class="list">${SND.map(([, n], i) => `<div class="row between"><b>${n}</b><span class="label ${i < x.i ? 'mint' : i === x.i ? 'gold' : ''}">${i < x.i ? 'PLAYED' : i === x.i ? 'LISTEN!' : 'NEXT'}</span></div>`).join('')}</div>`;
+  else if (x.state === 'ask') body = `<p class="big" style="font-size:24px;text-align:center">DID YOU HEAR ALL 3?</p><div class="grid2"><button class="btn mint" data-act="snd-yes">YES, LOUD</button><button class="btn ghost" data-act="snd-no">NO</button></div><button class="link" data-act="sound-test">Play it again</button>`;
+  else if (x.state === 'no') body = `<p class="soft">Try these, then play it again:</p><div class="list soft"><p class="soft">1. Turn the volume all the way up with the side buttons.</p><p class="soft">2. Turn off Silent Mode.</p><p class="soft">3. Disconnect AirPods or Bluetooth.</p><p class="soft">4. Close any app that's playing music.</p></div><button class="btn cyan" data-act="sound-test">PLAY IT AGAIN</button>`;
+  else body = `<p class="soft">Turn your volume all the way up. You'll hear Jingle Bells, the alarm and the cannon.</p><button class="btn cyan" data-act="sound-test">PLAY THE SOUNDS</button>`;
+  return `<div class="card" style="border-color:var(--cyan)"><p class="label cyan">SOUND TEST</p>${body}</div>`;
+}
+const roundOn = () => ['hide', 'seek'].includes(phase());
+
 function onFix(pos) {
   const p = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy), t: now() };
   S.loc = p; S.locT = Date.now(); S.locErr = null;
@@ -299,6 +329,7 @@ function render() {
   }
   if (S.toast) html += `<div class="toast" role="status" data-act="toast-x"><button class="bx" data-act="toast-x" aria-label="Hide this">&#10005;</button>${S.toastHtml || esc(S.toast)}</div>`;
   $app.innerHTML = html;
+  if (S.room && S.code) try { PU.gasTick(); } catch (e) { console.error(e); }
   updateClocks();
   renderModal(true);
 }
@@ -336,31 +367,32 @@ function jailDist() {
   if (!S.loc) return 'Turn on location first.';
   return `You're about ${Math.round(distM(S.loc, S.room?.jail || JOINVILLE.jail))} m from the jail.`;
 }
-const NEEDS = { location: 'Location', camera: 'Camera', compass: 'Motion (compass)' };
+const NEEDS = { sound: 'Sound test', location: 'Location', camera: 'Camera', compass: 'Motion (compass)' };
 const FIX = {
   location: 'Location is blocked. iPhone: Settings > Privacy & Security > Location Services > Safari Websites > While Using. Then close and reopen the app.',
   camera: 'Camera is blocked. iPhone: Settings > Apps > Safari > Camera > Allow. Then close and reopen the app.',
   compass: 'Motion is blocked. Close the app fully, reopen it, tap ALLOW EVERYTHING, then tap Allow.',
 };
 function locationCard() {
-  if (DEMO) return '';
+  if (DEMO && !S.tourReady) return '';
   const miss = myMissing();
   if (!miss.length) return '';
   const finding = S.locOn && !S.locErr && miss.includes('location');
-  const stuck = miss.filter((k) => (k === 'location' ? S.locErr === 'blocked' : S.askedAll));
+  const perms = miss.filter((k) => k !== 'sound');
+  const stuck = perms.filter((k) => (k === 'location' ? S.locErr === 'blocked' : S.askedAll));
   return `<div class="card" style="border-color:var(--gold)"><p class="label gold">GET YOUR PHONE READY</p>
-    <p class="soft">The round can't start until every phone allows all 3. Tap the button, then tap <b>Allow</b> each time.</p>
+    <p class="soft">The round can't start until every phone has all 4. ${perms.length ? 'Tap the button, then tap <b>Allow</b> each time.' : 'Just the sound test left, right above this.'}</p>
     <div class="list">${Object.keys(NEEDS).map((k) => `<div class="row between"><b>${NEEDS[k]}</b><span class="label ${miss.includes(k) ? (k === 'location' && finding ? 'gold' : 'coral') : 'mint'}">${miss.includes(k) ? (k === 'location' && finding ? 'FINDING YOU...' : 'NOT YET') : 'READY'}</span></div>`).join('')}</div>
     ${stuck.map((k) => `<p class="muted" style="color:var(--coral)">${esc(FIX[k])}</p>`).join('')}
-    ${finding && miss.length === 1 ? '' : '<button class="btn cyan" data-act="allow-all">ALLOW EVERYTHING</button>'}</div>`;
+    ${!perms.length || (finding && perms.length === 1) ? '' : '<button class="btn cyan" data-act="allow-all">ALLOW EVERYTHING</button>'}</div>`;
 }
-const waitingOn = () => (DEMO ? [] : E.notReady(S.room, now()));
-const needText = (m) => (m.length === 3 ? "hasn't allowed anything yet" : 'needs ' + m.join(' + '));
+const waitingOn = () => (DEMO && !S.tourReady ? [] : E.notReady(S.room, now()));
+const needText = (m) => (m.length === 4 ? "hasn't set up their phone" : 'needs ' + m.map((k) => (k === 'sound' ? 'sound test' : k)).join(' + '));
 function readyList() {
-  if (DEMO) return '';
+  if (DEMO && !S.tourReady) return '';
   const w = waitingOn();
   if (!w.length) return `<p class="label mint" style="text-align:center">EVERYONE'S READY</p>`;
-  return `<div class="card dash"><p class="label gold">NOT READY YET</p><div class="list">${w.map((x) => `<div class="row between">${nameRow(x.pid, 26)}<span class="muted" style="text-align:right">${esc(needText(x.missing))}</span></div>`).join('')}</div></div>`;
+  return `<div class="card dash"><p class="label gold">NOT READY YET</p><div class="list">${w.map((x) => `<div class="row between"><span style="flex:none">${nameRow(x.pid, 26)}</span><span class="muted" style="text-align:right">${esc(needText(x.missing))}</span></div>`).join('')}</div></div>`;
 }
 
 function lobbyView(ph) {
@@ -377,7 +409,7 @@ function lobbyView(ph) {
   const hostBits = isHost() ? hostPanel(approved, pending) : playerPanel(approved);
   return `<div class="screen">
     <div class="row between"><p class="label">ROOM ${esc(S.code)}</p><p class="label">YOU: ${esc(me().name.toUpperCase())}${isHost() ? ' · HOST' : ''}</p></div>
-    ${result}${locationCard()}${readyList()}${hostBits}
+    ${result}${ph === 'over' ? '<button class="btn cyan" data-act="album">SELFIE ALBUM</button>' : ''}${soundCard()}${locationCard()}${readyList()}${hostBits}
     ${scoreboardHtml(ph === 'over' || (r?.n || 0) > 0)}
     ${CH.chatPreviewHtml()}
     ${profileBar()}
@@ -397,7 +429,7 @@ function hostPanel(approved, pending) {
       ${hasPair ? `<label class="toggle">Keep Javi &amp; Michelle apart<input type="checkbox" id="apart" ${S.seen.apart !== false ? 'checked' : ''}></label>` : ''}
       <label class="toggle">Perks on (try round 1 without)<input type="checkbox" id="perks" ${s.perks ? 'checked' : ''}></label>
       <label class="toggle">Test mode (fast timers)<input type="checkbox" id="fast" ${s.fast ? 'checked' : ''}></label>
-      ${s.fast ? `<p class="muted" style="margin:-4px 0 4px">Spins every 15 s, catches and rescues confirm in 10 s, camping check after 10 s, recruit lock 20 s, poke every 10 s. Turn off for the party.</p>` : ''}
+      ${s.fast ? `<p class="muted" style="margin:-4px 0 4px">Spins every 15 s, catches and rescues confirm in 10 s, camping check after 20 s, recruit lock 20 s, poke every 10 s. Turn off for the party.</p>` : ''}
       <label class="toggle">New teams this round<input type="checkbox" id="reshuffle" ${firstRound ? 'checked disabled' : S.reshuffle ? 'checked' : ''}></label>
       <div class="grid2"><label class="label" for="seekmin">SEEK TIME<select id="seekmin" class="field" style="height:44px;font-size:15px">${(s.fast ? [120, 300, 600, 900] : [600, 900, 1200]).map((v) => `<option ${s.seekSec === v ? 'selected' : ''} value="${v}">${secLabel(v)}</option>`).join('')}</select></label>
       <label class="label" for="hidemin">HIDE TIME<select id="hidemin" class="field" style="height:44px;font-size:15px">${(s.fast ? [15, 30, 60, 120] : [60, 120, 180]).map((v) => `<option ${s.hideSec === v ? 'selected' : ''} value="${v}">${secLabel(v)}</option>`).join('')}</select></label></div>
@@ -663,7 +695,7 @@ const TUT = [
   ['YOUR TEAM', 'The colored box at the top says if you are a SEEKER (red) or a HIDER (green). Teams change between rounds.'],
   ['TAGGING', 'Seekers: after a gentle tag, tap I TAGGED SOMEONE and pick who. Their phone asks them to confirm. No answer in 30 seconds counts as caught.'],
   ['JAIL + EXITS', 'Caught? Walk to jail. A free teammate can tag you out, but only at the jail, and each hider can only free 1 person per round. Bathroom or done? Tap I\'m out. Emergency? Tap Stop game.'],
-  ['PERKS', 'When perks are on, take a selfie to spin the wheel (just your face). Hold 1 perk, spin again every 2 minutes. Seekers can recruit prisoners with a selfie at jail. Selfies go to the party album.'],
+  ['PERKS', 'When perks are on, you get a silly face to make. Take the selfie, then spin the wheel. Hold 1 perk, spin again every 2 minutes. Seekers can recruit prisoners with a selfie at jail. Your selfies are in the album after the round.'],
 ];
 function tutorialHtml(i) {
   const [t, body] = TUT[i];
@@ -710,7 +742,7 @@ function moreMenu() {
        <button class="btn coral sm" data-act="restart">START OVER AT ROUND 1</button>`
     : (S.pid === 'jeran' ? `<button class="btn ghost sm" data-act="take-host">TAKE OVER AS HOST</button>` : '');
   openModal('more', `<div class="card"><p class="label cyan">MORE</p>${hostOpts}
-    <button class="btn ghost sm" data-act="album">SELFIE ALBUM</button>
+    ${roundOn() ? '<p class="muted" style="text-align:center;margin:0">The selfie album opens when the round is over.</p>' : '<button class="btn ghost sm" data-act="album">SELFIE ALBUM</button><button class="btn ghost sm" data-act="sound-test">TEST MY SOUND</button>'}
     <button class="btn ghost sm" data-act="reprofile">RETAKE PROFILE PIC</button>
     <button class="btn ghost sm" data-act="howto">HOW TO PLAY</button>
     <button class="link" data-act="close">Close</button>
@@ -721,28 +753,63 @@ function moreMenu() {
 async function openAlbum(code) {
   S.album = { code, items: null, open: null };
   renderAlbum();
+  // no peeking during a round (the direct link too). A round someone forgot to end stops counting 2 min after its timer
+  const rd = await S.db.get(`rooms/${code}/round`).catch(() => null);
+  if (rd && ['hide', 'seek'].includes(E.effectivePhase(rd, now())) && now() < (rd.endsAt || 0) + 120000) { if (S.album) { S.album.locked = true; renderAlbum(); } return; }
   const raw = (await S.db.get(`photos/${code}`)) || {};
+  if (!S.album) return;
   S.album.items = Object.entries(raw).map(([k, v]) => ({ k, ...v })).sort((x, y) => x.t - y.t);
   renderAlbum();
 }
 const KIND = { profile: 'PROFILE PIC', squad: 'SEEKER SELFIE', hider: 'HIDER SELFIE', recruit: 'RECRUIT' };
+function polaroid(p) {
+  return new Promise((res) => {
+    const im = new Image();
+    im.onerror = () => res(null);
+    im.onload = () => {
+      try {
+        const w = 720, pad = 28, iw = w - pad * 2, ih = Math.round((im.height / im.width) * iw), c = document.createElement('canvas'), g = c.getContext('2d');
+        const font = '700 38px Rubik, system-ui, sans-serif', lines = [];
+        g.font = font;
+        for (const word of p.face.split(' ')) { const l = lines.length - 1, t = l >= 0 ? `${lines[l]} ${word}` : word; if (l >= 0 && g.measureText(t).width <= iw - 20) lines[l] = t; else lines.push(word); }
+        c.width = w; c.height = pad + ih + 84 + lines.length * 48 + 54;
+        g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+        g.drawImage(im, pad, pad, iw, ih);
+        g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#0E0B1F';
+        g.font = '52px system-ui, sans-serif'; g.fillText(p.emo || '', w / 2, pad + ih + 44);
+        g.font = font; lines.forEach((t, i) => g.fillText(t, w / 2, pad + ih + 100 + i * 48));
+        g.fillStyle = '#6B6780'; g.font = '500 24px Rubik, system-ui, sans-serif'; g.fillText(`${p.name}${p.round ? ` · round ${p.round}` : ''}`, w / 2, c.height - 30);
+        res(c.toDataURL('image/jpeg', 0.88));
+      } catch (e) { res(null); }
+    };
+    im.src = p.img;
+  });
+}
 function renderAlbum() {
   const A = S.album, L = document.getElementById('layer');
   if (!A) { L.hidden = true; L.innerHTML = ''; return; }
   L.hidden = false;
-  if (A.open) {
+  if (A.locked) L.innerHTML = `<div class="card" style="text-align:center"><p class="label cyan">SELFIE ALBUM</p><p class="big" style="font-size:26px">NO PEEKING</p><p class="soft">There's a round going on. The album opens when it's over.</p><button class="link" data-alb="close">Close</button></div>`;
+  else if (A.open) {
     const p = A.open;
     L.innerHTML = `<div class="card" style="text-align:center"><p class="label cyan">${KIND[p.kind] || 'SELFIE'}${p.round ? ` · ROUND ${p.round}` : ''}</p><h2>${esc(p.name)}</h2>
-      <img src="${p.img}" alt="Selfie by ${esc(p.name)}" style="width:100%;border-radius:10px;border:3px solid var(--line)">
+      <img data-alb-img src="${p.img}" alt="Selfie by ${esc(p.name)}" style="max-width:100%;max-height:58dvh;align-self:center;border-radius:10px;border:3px solid var(--line)">
+      ${p.face ? `<p class="facebar" data-alb-face>${esc(p.emo || '')} ${esc(p.face)}</p>` : ''}
       <p class="muted">${new Date(p.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${p.perk ? ' · got ' + esc(P.PERK[p.perk]?.name || p.perk) : ''}</p>
-      <a class="btn sm" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="${p.img}" download="manhunt-${esc(p.name).replace(/\W+/g, '-')}-r${p.round}-${p.t}.jpg">DOWNLOAD</a>
+      <a class="btn sm" data-alb-dl style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="${p.img}" download="manhunt-${esc(p.name).replace(/\W+/g, '-')}-r${p.round}-${p.t}.jpg">DOWNLOAD</a>
       <p class="muted">On iPhone: press and hold the photo, then Save to Photos.</p>
       <button class="link" data-alb="back">Back to album</button></div>`;
+    // swap in a polaroid with the face prompt printed on it, so saving the photo keeps the joke
+    if (p.face) polaroid(p).then((u) => {
+      if (!u || S.album?.open !== p) return;
+      const im = L.querySelector('[data-alb-img]'), dl = L.querySelector('[data-alb-dl]'), cap = L.querySelector('[data-alb-face]');
+      if (im) { im.src = u; im.style.border = '0'; } if (dl) dl.href = u; if (cap) cap.remove();
+    });
   } else {
     const items = A.items;
     L.innerHTML = `<div class="card"><div class="row between"><p class="label cyan">SELFIE ALBUM · ROOM ${esc(A.code)}</p><p class="label">${items ? items.length : '...'}</p></div>
       ${!items ? '<p class="muted">Loading photos...</p>' : !items.length ? '<p class="muted">No selfies yet. Profile pics, spins and recruits show up here.</p>' :
-      `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px">${items.map((p, i) => `<button data-alb="open" data-i="${i}" style="padding:0;border:2px solid var(--line);border-radius:6px;background:none;cursor:pointer;aspect-ratio:3/4;overflow:hidden"><img src="${p.img}" alt="${esc(p.name)}" style="width:100%;height:100%;object-fit:cover;display:block"></button>`).join('')}</div>`}
+      `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 6px">${items.map((p, i) => `<button class="thumb" data-alb="open" data-i="${i}"><img src="${p.img}" alt="${esc(p.name)}"><span>${p.face ? `${esc(p.emo || '')} ${esc(p.face)}` : KIND[p.kind] === 'PROFILE PIC' ? `${esc(p.name)}'s profile pic` : esc(p.name)}</span></button>`).join('')}</div>`}
       <button class="link" data-alb="close">Close</button></div>`;
   }
   L.onclick = (ev) => {
@@ -768,13 +835,15 @@ function qrModal() {
 document.addEventListener('click', async (ev) => {
   if (S.code && !DEMO) PU.wakeHeading();
   if ($modal.dataset.min && ev.target.closest('#modal') && !ev.target.closest('button')) {
-    S.minimized = { ...(S.minimized || {}), [$modal.dataset.min]: 1 };
+    S.minimized = { ...(S.minimized || {}), ...Object.fromEntries($modal.dataset.min.split(',').map((k) => [k, 1])) };
     delete $modal.dataset.min; S.modalKey = ''; render(); return;
   }
   const el = ev.target.closest('[data-act]');
   if (!el || el.disabled) return;
   const act = el.dataset.act, pid = el.dataset.pid;
   if (act === 'allow-all' || act === 'loc') { allowAll(); return; }
+  if (act === 'sound-test') { closeModal(); soundTest(); return; } // has to start straight from the tap
+  if (act === 'snd-yes' || act === 'snd-no') { S.sndRun = (S.sndRun || 0) + 1; S.snd = act === 'snd-no' ? { state: 'no' } : null; PU.setSound(act === 'snd-yes'); S.readyT = 0; reportReady(); render(); return; }
   const db = S.db, code = S.code;
   try {
     if (await PU.perkAction(act, el)) { render(); return; }
@@ -807,8 +876,8 @@ document.addEventListener('click', async (ev) => {
         const w = waitingOn();
         if (w.length && act === 'start') {
           openModal('waiting', `<div class="card"><p class="label gold">CAN'T START YET</p><h2>WAITING ON ${w.length} PHONE${w.length > 1 ? 'S' : ''}</h2>
-            <div class="list">${w.map((x) => `<div class="row between">${nameRow(x.pid, 30)}<span class="muted" style="text-align:right">${esc(needText(x.missing))}</span></div>`).join('')}</div>
-            <p class="soft">They need the app open, then ALLOW EVERYTHING in their lobby. You can also close this and tap their name to sit them out.</p>
+            <div class="list">${w.map((x) => `<div class="row between"><span style="flex:none">${nameRow(x.pid, 30)}</span><span class="muted" style="text-align:right">${esc(needText(x.missing))}</span></div>`).join('')}</div>
+            <p class="soft">They need the app open, then the sound test and ALLOW EVERYTHING in their lobby. You can also close this and tap their name to sit them out.</p>
             <button class="btn" data-act="close">OK</button><button class="link danger" data-act="start-anyway">Phone's broken. Start anyway</button></div>`);
           break;
         }
@@ -963,6 +1032,8 @@ async function setupTour() {
   let photos = null, fakeAv = null;
   // a spot in the Hot Feet extra space: outside the normal zone, inside the 150% zone
   const hfSpot = () => { const z = JOINVILLE.zone, c = { lat: z.reduce((a, p) => a + p.lat, 0) / z.length, lng: z.reduce((a, p) => a + p.lng, 0) / z.length }, v = z[5]; return { lat: c.lat + (v.lat - c.lat) * 1.22, lng: c.lng + (v.lng - c.lng) * 1.22 }; };
+  // inside the normal zone, but in the gas
+  const gasSpot = () => { const z = JOINVILLE.zone, c = { lat: z.reduce((a, p) => a + p.lat, 0) / z.length, lng: z.reduce((a, p) => a + p.lng, 0) / z.length }, v = z[7]; return { lat: c.lat + (v.lat - c.lat) * 0.93, lng: c.lng + (v.lng - c.lng) * 0.93 }; };
   function fakeAvatar(n, k) {
     const c = document.createElement('canvas'); c.width = 96; c.height = 96;
     const g = c.getContext('2d');
@@ -1006,6 +1077,7 @@ async function setupTour() {
     ['Pick your name (others already in)', async () => { await enter(room({ phase: 'lobby', host: 'javi' })); S.code = null; S.home = { step: 'name', code, roster: S.room, hosting: false, msg: '' }; }],
     ['Profile pic selfie', async () => { await enter(room({ phase: 'lobby', host: 'jeran' })); PU.openSelfie({ need: 1, title: 'PROFILE PIC', sub: 'Take a real one! It shows up as you for the rest of the tour. Nothing is saved.', onOk: async (f, photo) => { S.tourAvatar = await shrinkUrl(photo, 160, 0.75); toast('Looking good! Watch for your face later'); } }); }],
     ['Lobby (host view)', async () => { const r = room({ phase: 'lobby', host: 'javi' }); r.players.stacey = { name: 'Stacey', uid: 'bot', approved: false, playing: true }; r.scores = null; await enter(r); }],
+    ['Phone check + sound test', async () => { const r = room({ phase: 'lobby', host: 'javi' }); r.ready = Object.fromEntries(names.slice(3).map((n) => [pid(n), { cam: true, motion: true, sound: true }])); r.ready.jeran = { cam: true, motion: true }; await enter(r); S.tourReady = true; }],
     ['Waiting to be let in (player)', async () => { const r = room({ phase: 'lobby', host: 'jeran' }); r.players.javi.approved = false; r.scores = null; await enter(r); }],
     ['Lobby (player view)', async () => { const r = room({ phase: 'lobby', host: 'jeran' }); r.scores = null; await enter(r); }],
     ['How to play', async () => { await enter(room({ phase: 'lobby', host: 'javi' })); S.seen.tut = 0; S.tut = 0; }],
@@ -1023,6 +1095,7 @@ async function setupTour() {
     ['Got poked (seeker)', async () => { await enter(room({ meRole: 'seeker', jailed: ['alisson'], extra: { effects: { k1: { type: 'poke', by: 'alisson', target: 'javi', t: Date.now(), until: Date.now() + 20000 } } } })); S.dismissed = {}; }],
     ['"Did you free Alisson?" (rescuer)', async () => { await enter(room({ meRole: 'hider', jailed: ['alisson'], extra: { rescues: { alisson: { rescuer: 'javi', t: Date.now(), status: 'pending', claimedBy: 'prisoner' } } } })); }],
     ['Rescue popup', async () => { await enter(room({ meRole: 'hider', meStatus: 'jail', extra: { rescues: { javi: { rescuer: 'michelle', t: Date.now(), status: 'pending' } } } })); }],
+    ['Make this face', async () => { await enter(room({ meRole: 'seeker' })); PU.askFace('MAKE THIS FACE', (face) => PU.openSelfie({ need: 1, face, title: 'SEEKER SELFIE', sub: '', onOk: () => PU.showReel('seeker', 'radar') })); }],
     ['Selfie camera + flash', async () => { await enter(room({ meRole: 'seeker' })); PU.openSelfie({ need: 1, title: 'SEEKER SELFIE', sub: 'Tour: tap SNAP to see the flash. Nothing is saved.', onOk: () => PU.showReel('seeker', 'radar') }); }],
     ['Spin reel', async () => { await enter(room({ meRole: 'seeker' })); PU.showReel('seeker', 'radar'); }],
     ['Radar (scan, then reveal)', async () => { const t = Date.now(); await enter(room({ meRole: 'seeker', extra: { effects: { k1: { type: 'radar', by: 'javi', t, revealAt: t + 5000, until: t + 20000 } } } })); }],
@@ -1040,14 +1113,19 @@ async function setupTour() {
     ['Hot & Cold', async () => { await enter(room({ meRole: 'seeker', extra: { effects: fx('hotcold', { until: Date.now() + 30000 }) } })); }],
     ['Closest Seeker (far)', async () => { const t = Date.now(), j = JOINVILLE.jail; await enter(room({ meRole: 'hider', extra: { effects: { k1: { type: 'closest', by: 'javi', t, until: t + 30000, target: 'jeran', exact: false, r: 45, lat: j.lat + 0.0006, lng: j.lng + 0.0004 } } } })); }],
     ['Closest Seeker (close)', async () => { const t = Date.now(), j = JOINVILLE.jail; await enter(room({ meRole: 'hider', extra: { effects: { k1: { type: 'closest', by: 'javi', t, until: t + 30000, target: 'jeran', exact: true, d: 22, lat: j.lat - 0.0002, lng: j.lng + 0.0001 } } } })); }],
+    ['Closest Seeker: the seeker gets this', async () => { const t = Date.now(); await enter(room({ meRole: 'seeker', extra: { effects: { k1: { type: 'closest', by: 'michelle', t, until: t + 8000, target: 'javi', exact: true, d: 22, lat: me.lat, lng: me.lng } } } })); }],
     ['Chat', async () => { const t = Date.now(); await enter(room({ meRole: 'hider', extra: { chat: { a: { by: 'michelle', text: 'who is by the tennis courts lol', t: t - 40000, to: 'all' }, b: { by: 'tami', text: 'jeran is camping the jail AGAIN', t: t - 20000, to: 'all' }, c: { by: 'jeran', text: 'nah im just standing here', t: t - 5000, to: 'all' } } } })); }],
     ['Seeker Sight', async () => { await enter(room({ meRole: 'hider', extra: { effects: fx('sight') } })); }],
     ['Hot Feet: bigger zone (2 min)', async () => { const t = Date.now(); await enter(room({ meRole: 'hider', extra: { effects: { h: { type: 'hotfeet', by: 'javi', t, until: t + 165000 } } } })); S.loc = { ...hfSpot(), acc: 8, t }; }],
     ['Hot Feet: gas fills back in', async () => { const t = Date.now(); await enter(room({ meRole: 'hider', extra: { effects: { h: { type: 'hotfeet', by: 'javi', t: t - 121000, until: t + 44000 } } } })); S.loc = { ...hfSpot(), acc: 8, t }; }],
     ['Gas: live map', async () => { const t = Date.now(); await enter(room({ meRole: 'seeker', extra: { effects: { g: { type: 'gas', by: 'jeran', t, until: t + 60000 } } } })); }],
+    ['Gas: get inside (hider)', async () => { const t = Date.now(); await enter(room({ meRole: 'hider', extra: { effects: { g: { type: 'gas', by: 'jeran', t, until: t + 60000 } } } })); S.loc = { ...gasSpot(), acc: 8, t }; }],
+    ['Gas: too slow (hider)', async () => { const t = Date.now(); await enter(room({ meRole: 'hider', extra: { effects: { g: { type: 'gas', by: 'jeran', t: t - 26000, until: t + 34000 } } } })); S.loc = { ...gasSpot(), acc: 8, t }; }],
+    ['Gas: a hider is stuck (seeker)', async () => { const t = Date.now(); const r = room({ meRole: 'seeker', extra: { effects: { g: { type: 'gas', by: 'jeran', t: t - 24000, until: t + 36000 } } } }); r.locs.michelle = { ...gasSpot(), acc: 8, t, zone: 'in' }; r.locs.tami = { ...off(20, 10), acc: 8, t, zone: 'in' }; await enter(r); }],
     ['Gas + Jammer (hider view)', async () => { const t = Date.now(); await enter(room({ meRole: 'hider', extra: { effects: { g: { type: 'gas', by: 'jeran', t, until: t + 60000 }, j: { type: 'jammer', by: 'esiake', t, until: t + 60000 } } } })); }],
     ['Recruiting', async () => { await enter(room({ meRole: 'seeker', jailed: ['alisson', 'tami'], extra: { jailLock: { by: 'javi', t: Date.now(), until: Date.now() + 60000 } } })); S.loc = { ...off(-5, 5), acc: 8, t: Date.now() }; }],
-    ['Camping popup', async () => { await enter(room({ meRole: 'seeker', jailed: ['alisson'] })); S.loc = { ...JOINVILLE.jail, acc: 8, t: Date.now() }; S.locT = Date.now(); S.campSince = Date.now() - 180000; S.campWarn = { at: Date.now(), end: Date.now() + 90000, k: 'cwtour' }; }],
+    ['Camping clock', async () => { await enter(room({ meRole: 'seeker', jailed: ['alisson'] })); S.loc = { ...JOINVILLE.jail, acc: 8, t: Date.now() }; S.locT = Date.now(); S.campSince = Date.now() - 20000; }],
+    ['Camping popup', async () => { await enter(room({ meRole: 'seeker', jailed: ['alisson'] })); S.loc = { ...JOINVILLE.jail, acc: 8, t: Date.now() }; S.locT = Date.now(); S.campSince = Date.now() - 90000; S.campWarn = { at: Date.now(), end: Date.now() + 90000, k: 'cwtour' }; }],
     ['Camping: what everyone sees', async () => { const t = Date.now(); await enter(room({ meRole: 'hider', extra: { effects: { k1: { type: 'campfreeze', by: 'jeran', t, until: t + 20000, shame: true } } } })); S.dismissed = {}; }],
     ['Camping: the camper', async () => { const t = Date.now(); await enter(room({ meRole: 'seeker', extra: { effects: { k1: { type: 'campfreeze', by: 'javi', t, until: t + 20000, shame: true } } } })); }],
     ['Ghost Mode worked (toast)', async () => { await enter(room({ meRole: 'hider' })); toast('Ghost Mode! You stayed hidden'); S.toastT = Date.now() + 60000; }],
@@ -1070,13 +1148,14 @@ async function setupTour() {
       const c = document.createElement('canvas'); c.width = 300; c.height = 400;
       const g = c.getContext('2d'); g.fillStyle = ['#FF6B6B', '#5EE6A8', '#4CC9F0', '#FFD23F', '#FF6B6B', '#5EE6A8'][k]; g.fillRect(0, 0, 300, 400);
       g.fillStyle = '#0E0B1F'; g.font = 'bold 36px sans-serif'; g.textAlign = 'center'; g.fillText(n.toUpperCase(), 150, 210);
-      out['p' + k] = { by: pid(n), name: n, kind: k % 2 ? 'hider' : 'squad', t: Date.now() - (6 - k) * 300000, round: 1 + (k % 3), img: c.toDataURL('image/jpeg', 0.7), perk: ['radar', 'invis', 'nothing', 'compass', 'exposed', 'ghost'][k] };
+      out['p' + k] = { by: pid(n), name: n, kind: k % 2 ? 'hider' : 'squad', t: Date.now() - (6 - k) * 300000, round: 1 + (k % 3), img: c.toDataURL('image/jpeg', 0.7), perk: ['radar', 'invis', 'nothing', 'compass', 'exposed', 'ghost'][k], face: FACES[[0, 23, 34, 11, 43, 7][k]][1], emo: FACES[[0, 23, 34, 11, 43, 7][k]][0] };
     });
     return out;
   }
   async function go(n) {
     i = (n + STEPS.length) % STEPS.length;
-    S.userModal = null; S.campAsk = false; S.campWarn = null; S.campSince = null; S.album = null; S.dismissed = {}; S.minimized = {}; S.cheatUntil = 0; S.frozenAt = null; S.toast = '';
+    S.userModal = null; S.campAsk = false; S.campWarn = null; S.campSince = null; S.album = null; S.tourReady = false; S.snd = null; S.hideBox = {}; S.gasPop = {}; S.dismissed = {}; S.minimized = {}; S.cheatUntil = 0; S.frozenAt = null; S.toast = '';
+    FX.stopSound();
     const fl = document.getElementById('fallen'); if (fl) fl.hidden = true; S.hideCompass = 0; S.effSig = ''; S.modalKey = '';
     S.seen = { tut: 1, flash: S.seen.flash !== false, ...Object.fromEntries(Object.entries(S.seen).filter(([k]) => k.startsWith('safe'))) };
     S.seen['safe' + code + 2] = 1;
@@ -1086,7 +1165,7 @@ async function setupTour() {
     history.replaceState(null, '', `?tour=1&step=${i + 1}`);
     render(); bar();
   }
-const TOUR_CAP = {"Join screen": "Everyone opens one link or scans the QR on the TV. No app download, no accounts.", "Pick your name": "You tap your name from the list. No typing.", "Profile pic selfie": "First thing: a selfie. It becomes your player pic for the night (live camera only).", "Lobby (host view)": "Javi's screen: let people in, sit people out, keep Javi & Michelle apart, perks on/off, round times.", "Waiting to be let in": "Nobody gets in until the host taps Let In.", "Lobby (player view)": "Everyone sees their team, who's here, and the next round's settings. In the real game a round can't start until every phone allows location, camera and motion.", "How to play": "A quick 4-screen tutorial pops up the first time. Back and Next both work.", "Safety check": "Before every round: stay off streets, no climbing, stay away from the water.", "Hide time": "2 minutes to hide. Seekers have to stay at the start, and hiders get warned if one leaves early.", "Seeking": "15-minute round, same timer on every phone. Seekers tag, hiders survive and free friends from jail.", "Caught!": "When anyone gets caught, every phone shows their face rising up with a cannon boom. Took a selfie earlier? That's you. RIP.", "Did Jeran tag you": "After a tag, the hider confirms. No answer in 30 seconds counts as caught.", "In jail": "Caught? Wait at jail. Tap I Got Freed if a teammate tags you out, or poke a seeker to negotiate.", "Poke a seeker": "Seekers show up as numbers, not names. Pick one to tap them on the shoulder.", "Poke sent": "You find out who you poked, but only the first letter. The rest is blurred.", "Poke: seeker might": "If the seeker taps On My Way, you get a maybe. If they ignore you, you get nothing.", "Got poked": "The seeker never knows who poked them.", "Did you free": "Either side can start a rescue. The other confirms, or it goes through after 30 seconds.", "Rescue popup": "A free hider tagged you out of jail. Confirm and you're back in the game.", "Selfie camera": "Perks cost a selfie, just your face. The screen turns white like a ring light.", "Spin reel": "Then the slot machine spins. You can only hold one perk, and spin again every 2 minutes.", "Radar": "Seeker perk: see every hider for 10 seconds. Tap the screen to shrink it.", "Your spot was revealed": "If Radar catches you, your whole screen goes red and a fat cat is disappointed in you. Tap to shrink.", "Exposed! (what seekers": "Backfire perk: a hider's spot pings to all the seekers.", "Exposed! (the unlucky": "Bad spin as a hider? Everyone knows where you are. Different cat every time.", "Compass": "Seeker perk: an arrow points at the closest hider for 20 seconds.", "Clone (beta)": "Real timing: a seeker just scanned. You have the whole Radar (15 s) to tap PLACE A CLONE, tap the map, pick a name, DROP. Tap ↻ to retry.", "Radar with a clone": "The seeker sees two Michelles. One is fake. Someone has a clone.", "Ghost Mode prompt": "Hider perk: when a seeker scans, you get 5 seconds to hide from the radar.", "Jingle Bells": "Seeker perk: a random hider's phone plays Jingle Bells and flashes. Good luck hiding.", "Snowed In: caught": "Move while frozen and the GPS catches you. CHEATER. You can't close this one.", "Snowed In": "Backfire: the seeker is frozen for 15 seconds and the hiders get told.", "Invulnerability": "Hider perk: 20 seconds where tags don't count. It freezes at 1 second if a seeker is close.", "Hot & Cold": "Seeker perk: hot or cold as you get closer to a hider.", "Closest Seeker (far)": "Hider perk: seeker more than 30 m away? You only get a circle they're somewhere in.", "Closest Seeker (close)": "Within 30 m you see their exact spot, and their phone says they got revealed.", "Chat": "One public chat for everyone. Names show only the first letter, the rest is blurred.", "Seeker Sight": "Hider perk: see where every seeker is.", "Hot Feet: bigger": "Hider perk: your zone gets 50% bigger for 2 minutes. Blue line = yours.", "Hot Feet: gas": "Then green gas slowly fills your extra space back in. Get back inside.", "Gas: live map": "Seeker perk: the whole zone slowly shrinks for everyone. Live map, red dot is you.", "Gas + Jammer": "Jammer: hiders can't use perks for a minute.", "Recruiting": "Seekers can recruit prisoners with a selfie. Jail locks for 1 minute.", "Camping popup": "Seeker in the yellow jail area for 3 minutes gets this. Green resets the timer, red frees everyone in jail. No answer in 1:30 = same as red.", "Camping: what everyone": "Still there when the 1:30 runs out? Every phone gets this, and everyone in jail goes free.", "Camping: the camper": "And the camper is frozen, and knows everyone knows.", "Ghost Mode worked": "Pop-up messages look like this.", "Emergency stop": "Anyone can stop the game. It takes 4 silly confirmations, and everyone sees who did it.", "Round over": "Points for catches, rescues, recruits and surviving. Top 4 plus funny awards.", "Selfie album": "Every selfie from the night gets saved here to laugh at later."};
+const TOUR_CAP = {"Join screen": "Everyone opens one link or scans the QR on the TV. No app download, no accounts.", "Pick your name": "You tap your name from the list. No typing.", "Profile pic selfie": "First thing: a selfie. It becomes your player pic for the night (live camera only).", "Lobby (host view)": "Javi's screen: let people in, sit people out, keep Javi & Michelle apart, perks on/off, round times.", "Waiting to be let in": "Nobody gets in until the host taps Let In.", "Lobby (player view)": "Everyone sees their team, who's here, and the next round's settings. In the real game a round can't start until every phone allows location, camera and motion, and passes the sound test.", "Phone check + sound test": "Top of the lobby. The round can't start until every phone plays the 3 sounds and allows location, camera and motion.", "Make this face": "50 silly faces. You get one, then the camera opens with it at the top.", "Closest Seeker: the seeker": "If a hider spots you within 100 feet, your phone goes full alarm so you look down.", "Gas: get inside": "Hiders outside the gold line get 25 seconds. Tap to shrink it into the map.", "Gas: too slow": "Still in the gas? Seekers see you until you step back inside.", "Gas: a hider is stuck": "Live dots, all in the gas box. The popup tucks itself away after 8 seconds.", "Camping clock": "Seekers in the jail area see how long they have before it counts as camping.", "How to play": "A quick 4-screen tutorial pops up the first time. Back and Next both work.", "Safety check": "Before every round: stay off streets, no climbing, stay away from the water.", "Hide time": "2 minutes to hide. Seekers have to stay at the start, and hiders get warned if one leaves early.", "Seeking": "15-minute round, same timer on every phone. Seekers tag, hiders survive and free friends from jail.", "Caught!": "When anyone gets caught, every phone shows their face rising up with a cannon boom. Took a selfie earlier? That's you. RIP.", "Did Jeran tag you": "After a tag, the hider confirms. No answer in 30 seconds counts as caught.", "In jail": "Caught? Wait at jail. Tap I Got Freed if a teammate tags you out, or poke a seeker to negotiate.", "Poke a seeker": "Seekers show up as numbers, not names. Pick one to tap them on the shoulder.", "Poke sent": "You find out who you poked, but only the first letter. The rest is blurred.", "Poke: seeker might": "If the seeker taps On My Way, you get a maybe. If they ignore you, you get nothing.", "Got poked": "The seeker never knows who poked them.", "Did you free": "Either side can start a rescue. The other confirms, or it goes through after 30 seconds.", "Rescue popup": "A free hider tagged you out of jail. Confirm and you're back in the game.", "Selfie camera": "Perks cost a selfie, just your face. The screen turns white like a ring light.", "Spin reel": "Then the slot machine spins. You can only hold one perk, and spin again every 2 minutes.", "Radar": "Seeker perk: see every hider for 10 seconds. Tap the screen to shrink it.", "Your spot was revealed": "If Radar catches you, your whole screen goes red and a fat cat is disappointed in you. Tap to shrink.", "Exposed! (what seekers": "Backfire perk: a hider's spot pings to all the seekers.", "Exposed! (the unlucky": "Bad spin as a hider? Everyone knows where you are. Different cat every time.", "Compass": "Seeker perk: an arrow points at the closest hider for 20 seconds.", "Clone (beta)": "Real timing: a seeker just scanned. You have the whole Radar (15 s) to tap PLACE A CLONE, tap the map, pick a name, DROP. Tap ↻ to retry.", "Radar with a clone": "The seeker sees two Michelles. One is fake. Someone has a clone.", "Ghost Mode prompt": "Hider perk: when a seeker scans, you get 5 seconds to hide from the radar.", "Jingle Bells": "Seeker perk: a random hider's phone plays Jingle Bells and flashes. Good luck hiding.", "Snowed In: caught": "Move while frozen and the GPS catches you. CHEATER. You can't close this one.", "Snowed In": "Backfire: the seeker is frozen for 15 seconds and the hiders get told.", "Invulnerability": "Hider perk: 20 seconds where tags don't count. It freezes at 1 second if a seeker is close.", "Hot & Cold": "Seeker perk: hot or cold as you get closer to a hider.", "Closest Seeker (far)": "Hider perk: seeker more than 30 m away? You only get a circle they're somewhere in.", "Closest Seeker (close)": "Within 30 m (about 100 feet) you see their exact spot, and their phone goes off.", "Chat": "One public chat for everyone. Names show only the first letter, the rest is blurred.", "Seeker Sight": "Hider perk: see where every seeker is.", "Hot Feet: bigger": "Hider perk: your zone gets 50% bigger for 2 minutes. Blue line = yours.", "Hot Feet: gas": "Then green gas slowly fills your extra space back in. Get back inside.", "Gas: live map": "Seeker perk: gas fills the edges. Hiders get 25 seconds to get inside the gold line. Red dot is you.", "Gas + Jammer": "Jammer: hiders can't use perks for a minute. They can still free people from jail.", "Recruiting": "Seekers can recruit prisoners with a selfie. Jail locks for 1 minute.", "Camping popup": "Seeker in the yellow jail area for 1:30 gets this. Green resets the timer, red frees everyone in jail. No answer in 1:30 = same as red.", "Camping: what everyone": "Still there when the 1:30 runs out? Every phone gets this, and everyone in jail goes free.", "Camping: the camper": "And the camper is frozen, and knows everyone knows.", "Ghost Mode worked": "Pop-up messages look like this.", "Emergency stop": "Anyone can stop the game. It takes 4 silly confirmations, and everyone sees who did it.", "Round over": "Points for catches, rescues, recruits and surviving. Top 4 plus funny awards.", "Selfie album": "Every selfie from the night is here with the face they had to make. It only opens when no round is going on."};
 const capFor = (t) => { for (const k of Object.keys(TOUR_CAP).sort((a, b) => b.length - a.length)) if (t.startsWith(k)) return TOUR_CAP[k]; return ''; };
   function bar() {
     let b = document.getElementById('tourbar');

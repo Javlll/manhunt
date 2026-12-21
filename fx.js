@@ -1,5 +1,5 @@
 // Sounds, pixel cats, the "tribute caught" animation and the live gas map.
-import { centroid } from './geo.js?v=42';
+import { centroid } from './geo.js?v=43';
 
 // ---------- sound: real <audio> plays even when Web Audio is muted ----------
 const SR = 22050;
@@ -59,6 +59,7 @@ const SOUNDS = {
     for (const [fq, st, d] of notes) { tone(out, st + 0.2, d, fq, 0.32, 'sine'); tone(out, st + 0.2, d, fq * 2, 0.08, 'sine'); }
     return out;
   },
+  gaswarn: () => { const out = new Float32Array(SR * 0.7); tone(out, 0, 0.2, 740, 0.22, 'sine'); tone(out, 0.24, 0.4, 988, 0.22, 'sine'); return out; },
   ding: () => { const out = new Float32Array(SR * 0.9); tone(out, 0, 0.18, 988, 0.5); tone(out, 0.2, 0.18, 1319, 0.5); tone(out, 0.4, 0.4, 1568, 0.5); return out; },
 };
 function url(kind) { return urls[kind] || (urls[kind] = wavUrl(SOUNDS[kind]())); }
@@ -73,9 +74,16 @@ let quiet = () => false;
 export function setQuiet(fn) { quiet = fn; }
 export function play(kind) {
   // Jingle Bells, the caught cannon and the reveal alarm always play; everything else stays quiet for hiders
-  if (!A || (!['jingle', 'cannon', 'reveal'].includes(kind) && quiet())) return;
+  if (!A || (!['jingle', 'cannon', 'reveal', 'gaswarn'].includes(kind) && quiet())) return;
   try { A.pause(); A.src = url(kind); A.currentTime = 0; A.volume = 1; A.play().catch(() => {}); } catch (e) {}
 }
+
+// sound test: same player the game uses, but it tells us if the phone refused to play it
+export async function playTest(kind) {
+  if (!A) return false;
+  try { A.pause(); A.src = url(kind); A.currentTime = 0; A.volume = 1; await A.play(); unlocked = true; return true; } catch (e) { return false; }
+}
+export function stopSound() { try { A?.pause(); } catch (e) {} }
 
 // ---------- three pixel-art fat cats that take turns ----------
 const CAT = [
@@ -216,23 +224,32 @@ function startGas(state) {
   if (!gasTimer) gasTimer = setInterval(gasLoop, 250);
   setTimeout(gasLoop, 0);
 }
+// Gold line = where it's safe (it doesn't move). Green gas rolls in from the edges until it reaches it.
 export function gasMapHtml(zone, until, elapsed = 0, scale = 0.75, opts = {}) {
   const W = 300, H = 280, c = centroid(zone);
   const { tiles, X, Y, mpp } = satBase(zone, W, H, 18);
-  startGas({ zone, c, X, Y, start: Date.now() - elapsed * 1000, from: 1, to: scale, dur: opts.dur || 45 });
-  return `<div class="card gasmap"><div class="row between"><p class="label coral">GAS! ZONE SHRINKING</p><p class="label gold" data-clock="until:${until}"></p></div>
-    ${frame(W, H, `${tiles}<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="position:absolute;inset:0" role="img" aria-label="Satellite map: the safe zone is shrinking, red dot is you">
+  startGas({ zone, c, X, Y, start: Date.now() - elapsed * 1000, from: 1, to: scale, dur: opts.dur || 25 });
+  return `<div class="card gasmap"><div class="row between"><p class="label coral">${opts.seeker ? 'GAS IS ON' : 'GAS! GET INSIDE THE GOLD LINE'}</p><p class="label gold" data-clock="until:${until}"></p></div>
+    ${opts.strip != null ? `<div data-gasstrip>${opts.strip}</div>` : ''}
+    ${frame(W, H, `${tiles}<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="position:absolute;inset:0" role="img" aria-label="Satellite map: the gold line is the safe zone, red dot is you">
       <path data-gaspath fill="rgba(94,230,168,.5)" fill-rule="evenodd" stroke="none"></path>
       <polygon points="${ptsStr(zone, X, Y)}" fill="none" stroke="#5EE6A8" stroke-width="2" stroke-dasharray="5 4"></polygon>
-      <polygon data-gassafe points="${ptsStr(zone, X, Y)}" fill="none" stroke="#FFD23F" stroke-width="3"></polygon>
-      ${jailSvg(opts.jail, X, Y, mpp)}
+      <polygon points="${ptsStr(scaledAround(zone, c, scale), X, Y)}" fill="none" stroke="#FFD23F" stroke-width="3"></polygon>
+      ${jailSvg(opts.jail, X, Y, mpp)}<g data-gasexp></g>
       <circle data-gasme r="7" cx="-20" cy="-20" fill="#FF6B6B" stroke="#000" stroke-width="2.5"></circle></svg>`)}
-    <p class="muted">The gold line closes in slowly. Stay inside it. Green is gas. Red dot = you.</p></div>`;
+    <p class="muted">Gold line = safe. Green = gas. Red dot = you.${opts.seeker ? ' Yellow dots = hiders stuck in the gas.' : ''}</p></div>`;
 }
-export function updateGasMap(loc) {
+export function updateGasMap(loc, stuck = []) {
   const dot = document.querySelector('[data-gasme]'), g = window.__gas;
-  if (!dot || !loc || !g) return;
-  dot.setAttribute('cx', g.X(loc).toFixed(1)); dot.setAttribute('cy', g.Y(loc).toFixed(1));
+  if (!dot || !g) return;
+  if (loc) { dot.setAttribute('cx', g.X(loc).toFixed(1)); dot.setAttribute('cy', g.Y(loc).toFixed(1)); }
+  const ex = document.querySelector('[data-gasexp]');
+  if (!ex) return;
+  const html = stuck.map((p) => {
+    const x = Math.max(8, Math.min(292, g.X(p))), y = Math.max(8, Math.min(272, g.Y(p))), left = x > 200;
+    return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="7" fill="#FFD23F" stroke="#000" stroke-width="2.5"></circle><text x="${(x + (left ? -11 : 11)).toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="${left ? 'end' : 'start'}" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke" font-size="13" font-family="Rubik,sans-serif" font-weight="700">${escS(p.name)}</text>`;
+  }).join('');
+  if (ex.__h !== html) { ex.__h = html; ex.innerHTML = html; }
 }
 export function hotFeetMapHtml(zone, e, now, bigMs, opts = {}) {
   const W = 300, H = 280, c = centroid(zone);

@@ -1,8 +1,9 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=42';
-import { distM, bearingDeg, centroid, nearJail, inCampArea, campArea, JOINVILLE } from './geo.js?v=42';
-import * as FX from './fx.js?v=42';
+import * as P from './perks.js?v=43';
+import { distM, bearingDeg, centroid, nearJail, inCampArea, zoneStatus, JOINVILLE } from './geo.js?v=43';
+import * as FX from './fx.js?v=43';
+import { nextFace } from './faces.js?v=43';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -12,8 +13,8 @@ const fresh = (l) => l && C.now() - l.t < 60000;
 
 // ---------- zone with Gas / Hot Feet ----------
 export const HOTFEET_BIG = 120000; // Hot Feet: 2 minutes big, then gas fills back in
-// gas closes in slowly: full size down to 75% over the first 45 seconds
-export function gasScale(e, now) { return 1 - 0.25 * Math.min(1, Math.max(0, (now - e.t) / 45000)); }
+// Gas: hiders get 25 s to get inside the gold line (75% of the zone)
+export const GAS_CLOSE = 25000, GAS_TO = 0.75;
 function scalePoly(poly, f) {
   const c = centroid(poly);
   return poly.map((p) => ({ lat: c.lat + (p.lat - c.lat) * f, lng: c.lng + (p.lng - c.lng) * f }));
@@ -22,8 +23,6 @@ export function myZone() {
   const S = C.S, room = S.room, now = C.now();
   const base = room?.zone || JOINVILLE.zone;
   if (!room || !['hide', 'seek'].includes(C.phase())) return base;
-  const gas = P.activeEffects(room, now, 'gas')[0];
-  if (gas) return scalePoly(base, gasScale(gas[1], now));
   const hf = P.activeEffects(room, now, 'hotfeet').find(([, e]) => e.by === S.pid);
   if (hf) {
     const e = hf[1], big = e.t + HOTFEET_BIG;
@@ -31,6 +30,52 @@ export function myZone() {
     return scalePoly(base, f);
   }
   return base;
+}
+
+// ---------- Gas: who's stuck in it. Worked out live from everyone's GPS on every phone, nothing saved,
+// so it can't get stuck on screen: the second a hider is back inside the gold line, it's gone ----------
+const gasSpot = (room, l) => (l ? zoneStatus(l, scalePoly(room.zone || JOINVILLE.zone, GAS_TO), l.acc) : 'in');
+export function gasInfo() {
+  const S = C.S, room = S.room, now = C.now();
+  if (!room || C.phase() !== 'seek') return null;
+  const g = P.activeEffects(room, now, 'gas')[0];
+  if (!g) return null;
+  const [k, e] = g, st = room.state?.[S.pid];
+  const mine = st?.status === 'free' && S.loc && Date.now() - S.locT < 60000 ? gasSpot(room, S.loc) : 'in';
+  const out = Object.entries(room.state || {}).filter(([pid, v]) => v.status === 'free' && pid !== S.pid && fresh(room.locs?.[pid]) && gasSpot(room, room.locs[pid]) === 'out').map(([pid]) => pid);
+  return { k, e, closeAt: e.t + GAS_CLOSE, closed: now >= e.t + GAS_CLOSE, mine, out };
+}
+function gasStrip(g, st) {
+  if (!g) return '';
+  const box = (cls, html) => `<div class="banner ${cls}" style="justify-content:center;text-align:center"><span>${html}</span></div>`;
+  const left = `<span data-clock="until:${g.closeAt}"></span>`;
+  if (st.status === 'free') {
+    if (g.mine === 'in') return box('mint', "You're safe. Stay inside the gold line");
+    if (g.mine === 'edge') return box('gold', "You're right on the line. Take a few steps in");
+    return g.closed ? box('red pulse', 'SEEKERS CAN SEE YOU! Get inside the gold line') : box('gold pulse', `GET INSIDE THE GOLD LINE! ${left}`);
+  }
+  if (st.status === 'seeker') {
+    if (!g.closed) return box('cyan', `Hiders have ${left} to get inside`);
+    if (!g.out.length) return box('cyan', 'No hiders stuck in the gas');
+    return box('red', `${C.esc(g.out.map((p) => C.nameOf(p)).join(', '))} ${g.out.length > 1 ? 'are' : 'is'} stuck in the gas! Go`);
+  }
+  return '';
+}
+// runs twice a second: keeps the dots and the message inside the gas box live
+export function gasTick() {
+  const S = C.S, g = gasInfo(), st = C.myState() || {};
+  const show = g && g.closed && st.status === 'seeker' ? g.out : [];
+  FX.updateGasMap(S.loc, show.map((pid) => ({ ...S.room.locs[pid], name: C.nameOf(pid) })));
+  if (!g) return;
+  const el = document.querySelector('[data-gasstrip]'), html = gasStrip(g, st);
+  if (el && el.__h !== html) { el.__h = html; el.innerHTML = html; }
+  // seekers: one ding per hider, and the popup tucks itself into the gas box after 8 s
+  S.gasPop = S.gasPop || {};
+  for (const pid of show) {
+    const id = 'gx' + g.k + pid;
+    if (!S.gasPop[id]) { S.gasPop[id] = Date.now(); FX.play('ding'); if (navigator.vibrate) navigator.vibrate([200, 80, 200]); }
+    else if (Date.now() - S.gasPop[id] > 8000 && !S.minimized?.[id]) S.minimized = { ...(S.minimized || {}), [id]: 1 };
+  }
 }
 
 // ---------- nearest player ----------
@@ -78,7 +123,8 @@ export function perkCard(st, ph) {
   const held = p.held;
   const heldHtml = held
     ? `<div class="row between"><div><p class="label cyan">YOUR PERK</p><p style="margin:4px 0 0;font-family:var(--hd);font-size:20px">${P.PERK[held].name}</p></div>
-       ${held === 'ghost' ? '<span class="tag">READY</span>' : '<button class="btn cyan sm" style="width:auto" data-act="perk-use">USE</button>'}</div>`
+       ${held === 'ghost' ? '<span class="tag">READY</span>' : '<button class="btn cyan sm" style="width:auto" data-act="perk-use">USE</button>'}</div>
+       <p class="soft" style="margin:0"><b>What it does:</b> ${P.PERK[held].desc}</p>`
     : `<p class="label cyan">NO PERK HELD</p>`;
   const spinLabel = 'SELFIE · SPIN';
   let spinBtn;
@@ -96,6 +142,9 @@ export function closable(key, html, ms = 60000) {
   return `${html.slice(0, i)}<button class="bx" data-act="hide-box" data-k="${C.esc(key)}" aria-label="Hide this">&#10005;</button></div>`;
 }
 
+// in the jail area for 8+ seconds: show how long is left before it counts as camping
+export const campClock = (st) => !!(C.S.campSince && !C.S.campWarn && st?.status === 'seeker' && C.phase() === 'seek' && Date.now() - C.S.campSince > 8000);
+
 // ---------- banners from live effects ----------
 export function effectBanners(st) {
   const S = C.S, room = S.room, now = C.now(), out = [];
@@ -103,6 +152,7 @@ export function effectBanners(st) {
   const until = (t) => `<span data-clock="until:${t}"></span>`;
   const lock = P.jailLock(room, now);
   if (lock && lock.by !== me) out.push(closable('lock' + lock.t, `<div class="banner cyan">Jail is guarded: recruiting in progress ${until(lock.until)}</div>`, Infinity));
+  if (campClock(st)) out.push(closable('camp' + S.campSince, `<div class="banner gold"><span>You're in the jail area. Camping check in ${until(now + S.campSince + P.campSec(room) * 1000 - Date.now())}</span></div>`, Infinity));
   if (S.campWarn && S.minimized?.[S.campWarn.k]) out.push(`<div class="card" style="border-color:var(--gold);gap:8px"><div class="row between"><p class="label gold">LEAVE THE JAIL AREA</p><p class="label gold"><span data-clock="until:${now + (S.campWarn.end - Date.now())}"></span></p></div>
     <div class="grid2"><button class="btn mint sm" data-act="camp-ok">ALL GOOD</button><button class="btn coral sm" data-act="camp-red">DOING MY OWN THING</button></div></div>`);
   for (const [k, e] of P.activeEffects(room, now)) {
@@ -115,10 +165,10 @@ export function effectBanners(st) {
       if (e.type === 'exposed' && st.role === 'seeker') out.push(`<div class="minimap">${radarHtml('A HIDER GOT EXPOSED', dots((s2, pid) => pid === e.by), 'var(--mint)', e.until, false, true)}</div>`);
     }
     switch (e.type) {
-      case 'jammer': if (st.role === 'hider') out.push(`<div class="card jam"><p class="label">A SEEKER USED JAMMER</p><p class="big">PERKS JAMMED</p><p class="timer" data-clock="until:${e.until}"></p><p class="soft">You can't use perks until this runs out.</p></div>`); break;
+      case 'jammer': if (st.role === 'hider') out.push(`<div class="card jam"><p class="label">A SEEKER USED JAMMER</p><p class="big">PERKS JAMMED</p><p class="timer" data-clock="until:${e.until}"></p><p class="soft">You can't spin or use perks until this runs out. You can still free people from jail.</p></div>`); break;
       case 'leftzone': if (st.role === 'seeker' && e.by !== me) out.push(`<div class="banner red pulse">${C.esc(C.nameOf(e.by))} LEFT THE ZONE! Their spot shows up if they're not back in 30 s</div>`); break;
       case 'outzone': if (st.role === 'seeker' && e.by !== me) out.push(`<div class="minimap">${radarHtml(`${C.esc(C.nameOf(e.by).toUpperCase())} IS OUT OF THE ZONE`, dots((s2, pid) => pid === e.by), 'var(--mint)', e.until, false, true)}</div>`); break;
-      case 'gas': out.push(FX.gasMapHtml(room.zone || JOINVILLE.zone, e.until, (now - e.t) / 1000, 0.75, { jail: room.jail || JOINVILLE.jail })); break;
+      case 'gas': out.push(FX.gasMapHtml(room.zone || JOINVILLE.zone, e.until, (now - e.t) / 1000, GAS_TO, { jail: room.jail || JOINVILLE.jail, strip: gasStrip(gasInfo(), st), seeker: st.status === 'seeker' })); break;
       case 'snowed': if (e.by !== me && st.role === 'hider') out.push(`<div class="banner cyan">A seeker is Snowed In! ${until(e.until)}</div>`); break;
       case 'campfreeze':
         if (e.by !== me && st.status === 'free' && (st.freeSince || 0) >= e.t - 1000) out.push(`<div class="banner gold pulse">YOU'RE FREE! RUN! ${until(e.until)}</div>`);
@@ -143,7 +193,7 @@ export function effectBanners(st) {
         break;
       case 'closest':
         if (e.by === me) out.push(closestHtml(e));
-        else if (e.exact && e.target === me) out.push(`<div class="banner red pulse">A hider used CLOSEST SEEKER. Your spot was revealed! ${until(e.until)}</div>`);
+        else if (e.exact && e.target === me && S.minimized?.[k]) out.push(revealedMini(k, e, 'A HIDER SEES YOUR SPOT'));
         break;
       case 'clone':
         if (e.by === me) out.push(`<div class="banner cyan" style="justify-content:space-between">Your clone is up as ${C.esc(C.nameOf(e.as))} ${until(e.until)}</div>`);
@@ -222,6 +272,9 @@ export function effectModal(st) {
       <p class="big" style="font-size:26px">A SEEKER IS SCANNING FOR YOUR LOCATION!</p><p class="count" data-clock="until:${r[1].revealAt}">5</p>
       <button class="btn coral" data-act="ghost" data-key="${r[0]}">USE GHOST MODE</button></div>` };
   }
+  // a hider used Closest Seeker right next to you: full red cat alarm (stays 15 s so you have time to look down)
+  const spotted = Object.entries(room.effects || {}).find(([k, e]) => e.type === 'closest' && e.exact && e.target === me && now >= e.t && now < e.t + 15000 && !S.minimized?.[k]);
+  if (spotted) return revealed(spotted[0], spotted[1], 'YOUR SPOT WAS REVEALED', "A hider used Closest Seeker. They know exactly where you are, and they're within 100 feet of you.", true);
   const ordered = [...effs.filter(([, e]) => ['jingle', 'snowed', 'campfreeze'].includes(e.type)), ...effs.filter(([, e]) => !['jingle', 'snowed', 'campfreeze'].includes(e.type))];
   const nm = (p) => C.esc(C.nameOf(p));
   for (const [k, e] of ordered) {
@@ -258,6 +311,21 @@ export function effectModal(st) {
     if (e.type === 'exposed' && st.role === 'seeker') { const pts = dots((s2, pid) => pid === e.by); return { key: 'exp' + k + pts.sig, min: k, html: radarHtml('A HIDER GOT EXPOSED', pts, 'var(--mint)', e.until, true) }; }
     if (e.type === 'compass' && e.by === me && !(S.hideCompass && S.hideCompass > e.t)) return { key: 'compass' + k, html: compassHtml(e) };
   }
+  const g = gasInfo();
+  if (g && st.status === 'free' && g.mine === 'out') {
+    if (!g.closed && !S.minimized?.['gw' + g.k]) return { key: 'gaswarn' + g.k, min: 'gw' + g.k, onShow: () => { FX.play('gaswarn'); if (navigator.vibrate) navigator.vibrate([400, 150, 400]); },
+      html: `<div class="card" style="text-align:center;border-color:var(--gold)"><p class="label gold">A SEEKER RELEASED GAS</p>
+        <p class="big" style="font-size:30px">GET INSIDE THE GOLD LINE</p><p class="count" data-clock="until:${g.closeAt}"></p>
+        <p class="soft">If you're still in the gas when this hits zero, seekers see where you are until you get inside.</p><p class="label">TAP ANYWHERE FOR THE MAP</p></div>` };
+    if (g.closed && !S.minimized?.['ge' + g.k]) return revealed('ge' + g.k, g.e, "YOU'RE STUCK IN THE GAS", 'Seekers can see you right now. Get inside the gold line and you disappear again.');
+  }
+  if (g && g.closed && st.status === 'seeker') {
+    const fresh2 = g.out.filter((pid) => !S.minimized?.['gx' + g.k + pid]);
+    if (fresh2.length) {
+      const pts = dots((s2, pid) => g.out.includes(pid));
+      return { key: 'gasexp' + g.k + pts.sig, min: fresh2.map((pid) => 'gx' + g.k + pid).join(','), html: radarHtml(g.out.length > 1 ? `${g.out.length} HIDERS GOT EXPOSED BY THE GAS` : 'A HIDER GOT EXPOSED BY THE GAS', pts, 'var(--mint)', g.e.until, true) };
+    }
+  }
   if (S.campWarn && !S.minimized?.[S.campWarn.k]) return { key: 'campwarn' + S.campWarn.k, min: S.campWarn.k,
     html: `<div class="card" style="text-align:center;border-color:var(--gold)"><p class="label gold">JAIL CHECK</p>
     <p class="big" style="font-size:26px">YOU'RE CAMPING THE JAIL</p><p class="soft" style="margin:0">Get out of the jail area before the timer ends, or everyone in jail goes free and you get frozen.</p>
@@ -267,14 +335,14 @@ export function effectModal(st) {
   return null;
 }
 
-function revealed(k, e, title, sub) {
+function revealed(k, e, title, sub, noClock) {
   const S = C.S;
   S.catFor = S.catFor || {};
   if (S.catFor[k] == null) { S.catFor[k] = (S.seen.catN || 0) % 3; S.seen.catN = (S.seen.catN || 0) + 1; try { localStorage.setItem('mh-seen', JSON.stringify(S.seen)); } catch (x) {} }
   return { key: 'revealed' + k, cls: 'red', min: k, onShow: () => FX.play('reveal'),
     html: `<div class="card redcard" style="text-align:center"><p class="label">ALERT</p><p class="big" style="font-size:36px">${title}</p>
       <div style="align-self:center">${FX.catSvg(S.catFor[k], 190)}</div><p class="label">${FX.CATS[S.catFor[k]].name} IS DISAPPOINTED IN YOU</p>
-      <p class="soft">${sub}</p><p class="timer" style="font-size:36px" data-clock="until:${e.until}"></p><p class="label">TAP ANYWHERE TO SHRINK</p></div>` };
+      <p class="soft">${sub}</p>${noClock ? '' : `<p class="timer" style="font-size:36px" data-clock="until:${e.until}"></p>`}<p class="label">TAP ANYWHERE TO SHRINK</p></div>` };
 }
 // the small version that sits inside the game screen after a tap
 function revealedMini(k, e, title) {
@@ -324,7 +392,7 @@ async function openClonePlacer(key) {
     <button class="btn cyan" data-cl="drop">DROP CLONE</button>
     <button class="link" data-cl="back">Back to the game</button></div>`;
   let Lf = null, map = null, marker = null;
-  try { const ZE = await import('./zone-edit.js?v=42'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
+  try { const ZE = await import('./zone-edit.js?v=43'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
   const me = S.loc ? [S.loc.lat, S.loc.lng] : null;
   if (Lf && document.getElementById('cl-map')) {
     const host = document.getElementById('cl-map'); host.innerHTML = '';
@@ -452,6 +520,9 @@ export async function startHeading() {
 export function wakeHeading() { if (!headingOn && motionOK()) startHeading(); }
 export const camOK = () => store('mh-cam') === '1';
 export const setCam = (ok) => store('mh-cam', ok ? '1' : '0');
+// the sound test counts for the night (12 h), then you do it again
+export const soundOK = () => Date.now() - +(store('mh-sound') || 0) < 12 * 3600000;
+export const setSound = (ok) => store('mh-sound', ok ? String(Date.now()) : '0');
 
 // ---------- sound ----------
 function jingleSound() {
@@ -473,7 +544,7 @@ function jingleSound() {
 let lastHold = 0;
 export function perkLoop(st) {
   const S = C.S, room = S.room, now = C.now();
-  if (!room || C.phase() !== 'seek' || !st) { S.campSince = null; return; }
+  if (!room || C.phase() !== 'seek' || !st) { S.campSince = null; S.campWarn = null; return; }
   // frozen (Snowed In / camping): if the phone walks away, that's cheating
   const fr = P.activeEffects(room, now).find(([, e]) => (e.type === 'snowed' || e.type === 'campfreeze') && e.by === S.pid);
   if (fr && S.loc && Date.now() - S.locT < 10000) {
@@ -494,11 +565,11 @@ export function perkLoop(st) {
     if (!S.outSince) { S.outSince = Date.now(); S.outPing = 0; P.leftZone(S.db, S.code, S.pid).catch(() => {}); if (navigator.vibrate) navigator.vibrate([300, 100, 300]); }
     else if (Date.now() - S.outSince >= P.OUT_GRACE && Date.now() - (S.outPing || 0) >= P.OUT_GRACE) { S.outPing = Date.now(); P.outZonePing(S.db, S.code, S.pid).catch(() => {}); }
   } else if (S.zone !== 'out' || st.status !== 'free') { S.outSince = null; S.outPing = 0; }
-  // camping: seeker in the yellow jail area for 3 min straight gets a 1:30 warning to leave.
+  // camping: seeker in the yellow jail area for 1:30 straight gets a 1:30 warning to leave.
   // Still there when it runs out = everyone in jail goes free + the camper is frozen. Leaving resets the timer.
   const lock = P.jailLock(room, now);
   const jail = room.jail || JOINVILLE.jail;
-  const inside = st.status === 'seeker' && S.loc && Date.now() - S.locT < 15000 && inCampArea(S.loc, jail, S.loc.acc) && !(lock && lock.by === S.pid);
+  const inside = st.status === 'seeker' && S.loc && Date.now() - S.locT < 60000 && inCampArea(S.loc, jail, S.loc.acc) && !(lock && lock.by === S.pid);
   if (inside && !P.isFrozen(room, S.pid, now)) {
     if (!S.campSince) S.campSince = Date.now();
     const warnAt = S.campSince + P.campSec(room) * 1000, endAt = warnAt + P.campWarnSec(room) * 1000;
@@ -545,12 +616,26 @@ export async function savePhoto(kind, photo, extra = {}) {
   } catch (e) { return null; }
 }
 
-export function openSelfie({ need, title, sub, onOk, allowUpload }) {
+// step 1 of every game selfie: the face you have to make
+export function askFace(label, go) {
+  const L = $layer(), f = nextFace(C.S.code);
+  L.hidden = false; L.classList.remove('ringlight');
+  L.innerHTML = `<div class="card" style="text-align:center;border-color:var(--gold)"><p class="label gold">${label}</p>
+    <p class="face-emo">${f.e}</p><p class="big face-txt">${C.esc(f.t)}</p>
+    <button class="btn" data-face="go">OPEN THE CAMERA</button><button class="link" data-face="cancel">Cancel</button></div>`;
+  L.onclick = (ev) => {
+    const b = ev.target.closest('[data-face]'); if (!b) return;
+    L.onclick = null;
+    if (b.dataset.face === 'go') go(f); else { L.hidden = true; L.innerHTML = ''; }
+  };
+}
+
+export function openSelfie({ need, title, sub, onOk, allowUpload, face }) {
   const L = $layer();
   const S = C.S;
   if (S.seen.flash === undefined) S.seen.flash = true;
   L.hidden = false;
-  L.innerHTML = `<div class="card selfie" style="text-align:center"><p class="label cyan">${title}</p><p class="soft">${sub}</p>
+  L.innerHTML = `<div class="card selfie" style="text-align:center"><p class="label cyan">${title}</p>${face ? `<p class="facebar">${face.e} ${C.esc(face.t)}</p>` : `<p class="soft">${sub}</p>`}
     <video playsinline muted autoplay style="width:100%;border-radius:10px;border:3px solid var(--line);transform:scaleX(-1);background:#000;aspect-ratio:3/4;object-fit:cover"></video>
     <canvas hidden></canvas><p class="label gold" data-selfie-msg>STARTING CAMERA...</p>
     <div class="snap-row"><button class="btn" data-sel="snap" disabled>SNAP</button><button class="btn ghost" data-sel="force" disabled>PHOTO NOT WORKING? TAKE IT ANYWAY</button></div>
@@ -643,16 +728,16 @@ export async function perkAction(act, el) {
   switch (act) {
     case 'spin': {
       const seeker = st.role === 'seeker';
-      openSelfie({
-        need: 1,
+      askFace('MAKE THIS FACE', (face) => openSelfie({
+        need: 1, face,
         title: seeker ? 'SEEKER SELFIE' : 'HIDER SELFIE',
         sub: 'Just your face. Saved to the party album.',
         onOk: async (faces, photo) => {
           const r = await P.spin(db, code, S.pid);
-          if (r.ok) { showReel(st.role, r.perk); savePhoto(seeker ? 'squad' : 'hider', photo, { perk: r.perk }); }
+          if (r.ok) { showReel(st.role, r.perk); savePhoto(seeker ? 'squad' : 'hider', photo, { perk: r.perk, face: face.t, emo: face.e }); }
           else C.toast(r.reason === 'cooldown' ? 'Spin is cooling down' : r.reason);
         },
-      });
+      }));
       return true;
     }
     case 'perk-use': {
@@ -687,15 +772,15 @@ export async function perkAction(act, el) {
     case 'recruit-start': { const r = await P.startRecruit(db, code, S.pid); C.toast(r.ok ? 'Jail locked for 1 minute. Get the selfie!' : r.reason); return true; }
     case 'recruit-cancel': await P.cancelRecruit(db, code, S.pid); return true;
     case 'recruit-selfie':
-      openSelfie({
-        need: 2, title: 'RECRUIT SELFIE', sub: 'You with the prisoner(s) who want to join the seekers. Everyone in it must agree. Saved to the party album.',
+      askFace('EVERYBODY MAKE THIS FACE', (face) => openSelfie({
+        need: 2, face, title: 'RECRUIT SELFIE', sub: 'You with the prisoner(s) who want to join the seekers. Everyone in it must agree. Saved to the party album.',
         onOk: (faces, photo) => {
-          savePhoto('recruit', photo);
+          savePhoto('recruit', photo, { face: face.t, emo: face.e });
           const jailed = Object.entries(S.room.state).filter(([, v]) => v.status === 'jail').map(([p]) => p);
           S.recruitPick = new Set();
           C.openModal('recruit' + Date.now(), recruitHtml(jailed));
         },
-      });
+      }));
       return true;
     case 'recruit-toggle': {
       const p = el.dataset.pid; S.recruitPick.has(p) ? S.recruitPick.delete(p) : S.recruitPick.add(p);
@@ -707,7 +792,7 @@ export async function perkAction(act, el) {
       C.toast(r.ok ? `${r.count} new seeker${r.count > 1 ? 's' : ''}!` : r.reason);
       return true;
     }
-    case 'camp-ok': S.campWarn = null; S.campSince = Date.now(); C.toast("Okay. The 3 minutes starts over"); return true;
+    case 'camp-ok': S.campWarn = null; S.campSince = Date.now(); C.toast("Okay. The 1:30 starts over"); return true;
     case 'camp-red': S.campWarn = null; S.campSince = null; await P.campingRelease(db, code, S.pid); return true;
   }
   return false;
