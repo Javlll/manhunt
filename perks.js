@@ -1,7 +1,7 @@
 // Perk wheels, recruiting and the camping check. Same db API as engine.js.
-import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=30';
-import { distM } from './geo.js?v=30';
-export { catchCut } from './engine.js?v=30';
+import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=31';
+import { distM } from './geo.js?v=31';
+export { catchCut } from './engine.js?v=31';
 
 const R = (code) => `rooms/${code}`;
 const SPIN_COOLDOWN = 120000;
@@ -28,7 +28,7 @@ export const PERK = {
   gas: { name: 'GAS CLOSES IN', desc: 'The zone shrinks for everyone for 1 minute.' },
   nothing: { name: 'NOTHING', desc: 'Better luck next time.' },
   snowed: { name: 'SNOWED IN', desc: 'Backfire! Don\'t move for 15 seconds. Hiders know.' },
-  clone: { name: 'CLONE (BETA)', desc: 'When a seeker uses Radar, drop a fake dot near you with anyone\'s name on it.' },
+  clone: { name: 'CLONE (BETA)', desc: 'Drop a fake dot near you with anyone\'s name on it. It lasts 1 minute and shows up on any Radar. Use it anytime, or when a seeker scans.' },
   invis: { name: 'INVISIBILITY', desc: '20 seconds where tags don\'t count.' },
   sight: { name: 'SEEKER SIGHT', desc: 'See every seeker for 2 seconds.' },
   closest: { name: 'CLOSEST SEEKER', desc: 'Find the closest seeker for 8 seconds. Within 30 m (about 100 ft) you see their exact spot, and they get told. Farther away, you just see a circle they are somewhere in.' },
@@ -122,7 +122,7 @@ export async function usePerk(db, code, pid) {
   const held = room.perks?.[pid]?.held;
   if (!held) return { ok: false, reason: 'No perk' };
   if (held === 'ghost') return { ok: false, reason: 'Ghost Mode works by itself when a seeker scans' };
-  if (held === 'clone') return { ok: false, reason: 'Clone pops up by itself when a seeker scans' };
+  if (held === 'clone') return { ok: false, reason: 'Tap USE to place your clone on the map' };
   if (st.role === 'hider' && isJammed(room, now)) return { ok: false, reason: 'Perks jammed!' };
   const res = await db.tx(`${R(code)}/perks/${pid}/held`, (cur) => (cur === held ? null : undefined));
   if (!res.committed) return { ok: false, reason: 'Already used' };
@@ -178,21 +178,23 @@ export async function ghostDodge(db, code, pid, effectKey) {
   return true;
 }
 
-// Clone (beta): during a Radar scan, a hider holding Clone drops a fake dot near them with any player's name
+// Clone (beta): drop a fake dot near you with any player's name. Lasts 1 minute and shows up on any Radar
+// used in that minute. Use it anytime, or right when a seeker scans (the button pops up for the whole scan).
 export const CLONE_RADIUS = 40;
+export const CLONE_LIFE = 60000;
 export const CLOSEST_EXACT_M = 30;
-export async function placeClone(db, code, pid, effectKey, spot, asPid) {
+export async function placeClone(db, code, pid, spot, asPid) {
   const now = db.now();
   const room = await db.get(R(code));
-  const e = room?.effects?.[effectKey];
-  if (!e || e.type !== 'radar' || now >= e.until) return { ok: false, reason: 'The scan is over' };
+  if (effectivePhase(room?.round, now) !== 'seek') return { ok: false, reason: 'Not during hide time' };
   if (room.state?.[pid]?.status !== 'free') return { ok: false, reason: 'Only free hiders' };
+  if (isJammed(room, now)) return { ok: false, reason: 'Perks jammed!' };
   const me = room.locs?.[pid];
   if (me && distM(me, spot) > CLONE_RADIUS + Math.min(me.acc || 0, 20)) return { ok: false, reason: `Too far. Stay within ${CLONE_RADIUS} m of you` };
   if (!room.players?.[asPid]) return { ok: false, reason: 'Pick a name' };
   const res = await db.tx(`${R(code)}/perks/${pid}/held`, (cur) => (cur === 'clone' ? null : undefined));
   if (!res.committed) return { ok: false, reason: 'No Clone perk' };
-  await db.set(`${R(code)}/effects/${effectKey}/clones/${pid}`, { lat: spot.lat, lng: spot.lng, as: asPid, t: now });
+  await addEffect(db, code, { type: 'clone', by: pid, lat: spot.lat, lng: spot.lng, as: asPid, t: now, until: now + CLONE_LIFE });
   return { ok: true };
 }
 

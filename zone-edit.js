@@ -1,6 +1,6 @@
 // Host-only zone + jail editor on a satellite map. Saves to the room (every phone updates live)
 // and to this phone, so the next room Javi hosts starts with the same zone.
-import { JOINVILLE, zoneStatus, distM, JAIL_RADIUS_M } from './geo.js?v=30';
+import { JOINVILLE, zoneStatus, distM, JAIL_RADIUS_M } from './geo.js?v=31';
 
 const LS = 'mh-zone';
 export function savedZone() {
