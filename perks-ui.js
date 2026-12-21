@@ -1,8 +1,8 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=40';
-import { distM, bearingDeg, centroid, nearJail, inCampArea, campArea, JOINVILLE } from './geo.js?v=40';
-import * as FX from './fx.js?v=40';
+import * as P from './perks.js?v=41';
+import { distM, bearingDeg, centroid, nearJail, inCampArea, campArea, JOINVILLE } from './geo.js?v=41';
+import * as FX from './fx.js?v=41';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -88,16 +88,25 @@ export function perkCard(st, ph) {
   return out + `<div class="card dash">${heldHtml}${spinBtn}</div>`;
 }
 
+// adds a little x to a box. Tapping it hides the box for `ms` (Infinity = for good)
+export function closable(key, html, ms = 60000) {
+  const at = C.S.hideBox?.[key];
+  if (at && Date.now() - at < ms) return '';
+  const i = html.lastIndexOf('</div>');
+  return `${html.slice(0, i)}<button class="bx" data-act="hide-box" data-k="${C.esc(key)}" aria-label="Hide this">&#10005;</button></div>`;
+}
+
 // ---------- banners from live effects ----------
 export function effectBanners(st) {
   const S = C.S, room = S.room, now = C.now(), out = [];
   const me = S.pid;
   const until = (t) => `<span data-clock="until:${t}"></span>`;
   const lock = P.jailLock(room, now);
-  if (lock && lock.by !== me) out.push(`<div class="banner cyan">Jail is guarded: recruiting in progress ${until(lock.until)}</div>`);
+  if (lock && lock.by !== me) out.push(closable('lock' + lock.t, `<div class="banner cyan">Jail is guarded: recruiting in progress ${until(lock.until)}</div>`, Infinity));
   if (S.campWarn && S.minimized?.[S.campWarn.k]) out.push(`<div class="card" style="border-color:var(--gold);gap:8px"><div class="row between"><p class="label gold">LEAVE THE JAIL AREA</p><p class="label gold"><span data-clock="until:${now + (S.campWarn.end - Date.now())}"></span></p></div>
     <div class="grid2"><button class="btn mint sm" data-act="camp-ok">ALL GOOD</button><button class="btn coral sm" data-act="camp-red">DOING MY OWN THING</button></div></div>`);
   for (const [k, e] of P.activeEffects(room, now)) {
+    const from = out.length;
     if (S.minimized?.[k]) {
       if (e.type === 'radar' && st.status === 'free' && now >= e.revealAt && !e.ghosted?.[me]) out.push(revealedMini(k, e, "YOU'VE BEEN REVEALED"));
       if (e.type === 'exposed' && e.by === me) out.push(revealedMini(k, e, 'YOU GOT EXPOSED'));
@@ -106,7 +115,7 @@ export function effectBanners(st) {
       if (e.type === 'exposed' && st.role === 'seeker') out.push(`<div class="minimap">${radarHtml('A HIDER GOT EXPOSED', dots((s2, pid) => pid === e.by), 'var(--mint)', e.until, false, true)}</div>`);
     }
     switch (e.type) {
-      case 'jammer': if (st.role === 'hider') out.push(`<div class="banner red">PERKS JAMMED ${until(e.until)}</div>`); break;
+      case 'jammer': if (st.role === 'hider') out.push(`<div class="card jam"><p class="label">A SEEKER USED JAMMER</p><p class="big">PERKS JAMMED</p><p class="timer" data-clock="until:${e.until}"></p><p class="soft">You can't use perks until this runs out.</p></div>`); break;
       case 'leftzone': if (st.role === 'seeker' && e.by !== me) out.push(`<div class="banner red pulse">${C.esc(C.nameOf(e.by))} LEFT THE ZONE! Their spot shows up if they're not back in 30 s</div>`); break;
       case 'outzone': if (st.role === 'seeker' && e.by !== me) out.push(`<div class="minimap">${radarHtml(`${C.esc(C.nameOf(e.by).toUpperCase())} IS OUT OF THE ZONE`, dots((s2, pid) => pid === e.by), 'var(--mint)', e.until, false, true)}</div>`); break;
       case 'gas': out.push(FX.gasMapHtml(room.zone || JOINVILLE.zone, e.until, (now - e.t) / 1000, 0.75, { jail: room.jail || JOINVILLE.jail })); break;
@@ -126,7 +135,7 @@ export function effectBanners(st) {
         } else if (st.role === 'hider' && now < e.revealAt && !(room.perks?.[me]?.held === 'ghost')) out.push(`<div class="banner red">A seeker is scanning with Radar!</div>`);
         break;
       case 'invis':
-        if (e.by === me) out.push(`<div class="card" style="border-color:var(--cyan);text-align:center;gap:8px"><p class="label cyan">${e.frozenAt ? 'FROZEN: A SEEKER IS CLOSE' : 'INVISIBLE'}</p>
+        if (e.by === me) out.push(`<div class="card" style="border-color:var(--cyan);text-align:center;gap:8px"><p class="label cyan">${e.frozenAt ? 'FROZEN: A SEEKER IS CLOSE' : 'INVULNERABLE'}</p>
           <p class="timer" style="font-size:40px" data-clock="until:${e.until}">0:20</p><button class="btn coral sm" data-act="invis-caught">SEEKER CAUGHT ME</button></div>`);
         break;
       case 'hotfeet':
@@ -150,6 +159,8 @@ export function effectBanners(st) {
         }
         break;
     }
+    // every small box from this effect gets an x, and stays hidden once it's tapped
+    for (let j = from; j < out.length; j++) if (out[j].startsWith('<div class="banner')) out[j] = closable('fx' + k, out[j], Infinity);
   }
   return out.join('');
 }
@@ -313,7 +324,7 @@ async function openClonePlacer(key) {
     <button class="btn cyan" data-cl="drop">DROP CLONE</button>
     <button class="link" data-cl="back">Back to the game</button></div>`;
   let Lf = null, map = null, marker = null;
-  try { const ZE = await import('./zone-edit.js?v=40'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
+  try { const ZE = await import('./zone-edit.js?v=41'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
   const me = S.loc ? [S.loc.lat, S.loc.lng] : null;
   if (Lf && document.getElementById('cl-map')) {
     const host = document.getElementById('cl-map'); host.innerHTML = '';
@@ -379,45 +390,68 @@ function radarHtml(title, pts, color, until, canShrink, mini) {
 function compassHtml(e) {
   return `<div class="card" style="text-align:center"><p class="label cyan">PERK ACTIVE</p><p class="big" style="color:var(--gold)">COMPASS</p>
     <div style="width:240px;height:240px;align-self:center;border-radius:50%;background:#1B1638;border:4px solid #3A3270;box-shadow:6px 6px 0 #000;position:relative;display:flex;align-items:center;justify-content:center">
-      <svg data-compass width="170" height="170" viewBox="0 0 100 100" role="img" aria-label="Arrow to the closest hider" style="transition:transform .3s"><path d="M50 8 L66 52 L54 48 L54 82 L46 82 L46 48 L34 52 Z" fill="#FFD23F" stroke="#000" stroke-width="3" stroke-linejoin="round"></path></svg>
+      <div data-compass-ring style="position:absolute;inset:6px;pointer-events:none"><b style="position:absolute;top:0;left:50%;transform:translateX(-50%);color:#8A84B0;font-family:var(--hd);font-size:18px">N</b></div>
+      <svg data-compass width="160" height="160" viewBox="0 0 100 100" role="img" aria-label="Arrow to the closest hider"><path d="M50 8 L66 52 L54 48 L54 82 L46 82 L46 48 L34 52 Z" fill="#FFD23F" stroke="#000" stroke-width="3" stroke-linejoin="round"></path></svg>
       <span style="position:absolute;width:16px;height:16px;background:#FF6B6B;border:3px solid #000;border-radius:4px"></span></div>
     <div class="grid2"><div class="stat"><span class="label">CLOSEST HIDER</span><b style="color:var(--mint)" data-compass-dist>--</b></div>
       <div class="stat"><span class="label">PERK ENDS IN</span><b style="color:var(--gold);font-family:var(--px);font-size:22px" data-clock="until:${e.until}"></b></div></div>
-    <p class="muted" data-compass-tip>Hold your phone flat.</p>
+    <p class="soft" data-compass-tip>Hold your phone flat.</p>
     ${C.S.heading == null ? '<button class="btn cyan sm" data-act="compass-live">TURN ON LIVE COMPASS</button>' : ''}<button class="link" data-act="compass-hide">Hide</button></div>`;
 }
 
 export function updateCompass() {
   const el = document.querySelector('[data-compass]');
   if (!el) return;
-  const n = nearest(isFreeHider), S = C.S;
+  const S = C.S, n = nearest(isFreeHider), heading = S.heading;
   const distEl = document.querySelector('[data-compass-dist]'), tip = document.querySelector('[data-compass-tip]');
+  const ring = document.querySelector('[data-compass-ring]');
+  if (ring) ring.style.transform = `rotate(${-(heading || 0)}deg)`;
+  const live = document.querySelector('[data-act="compass-live"]');
+  if (live && heading != null) live.remove();
+  if (!S.loc) { distEl.textContent = '--'; tip.textContent = 'Your location is off. Turn it on so the arrow can point.'; return; }
   if (!n) { distEl.textContent = '--'; tip.textContent = 'No hider has a GPS signal right now.'; return; }
   if (n.d < 15) { el.style.transform = 'scale(0.6)'; distEl.textContent = 'VERY CLOSE'; tip.textContent = 'Under 15 m. Look around!'; return; }
-  const heading = S.heading;
-  const rot = heading == null ? n.bearing : n.bearing - heading;
-  el.style.transform = `rotate(${rot}deg)`;
+  // take the short way around, so the arrow doesn't spin backwards when it passes north
+  const want = n.bearing - (heading || 0), last = S.compassRot ?? want;
+  S.compassRot = last + ((((want - last) % 360) + 540) % 360) - 180;
+  el.style.transform = `rotate(${S.compassRot}deg)`;
   distEl.textContent = `~${Math.round(n.d)} M`;
-  tip.textContent = heading == null ? `Arrow is from north (turn on motion for a live compass). Hider is ${dirName(n.bearing)}.` : 'Hold your phone flat.';
+  tip.textContent = `Hider is ${dirName(n.bearing)} of you. ${heading == null ? 'Your phone is not turning the arrow, so the top of the dial is north.' : 'Hold your phone flat and follow the arrow.'}`;
 }
 const dirName = (b) => ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(b / 45) % 8];
 
-export function startHeading() {
-  const S = C.S;
-  const on = (ev) => {
-    if (ev.webkitCompassHeading != null) S.heading = ev.webkitCompassHeading;
-    else if (ev.absolute && ev.alpha != null) S.heading = 360 - ev.alpha;
-    updateCompass();
-  };
-  try {
-    if (typeof DeviceOrientationEvent !== 'undefined' && DeviceOrientationEvent.requestPermission) {
-      DeviceOrientationEvent.requestPermission().then((r) => { if (r === 'granted') window.addEventListener('deviceorientation', on); }).catch(() => {});
-    } else {
-      window.addEventListener('deviceorientationabsolute', on);
-      window.addEventListener('deviceorientation', on);
-    }
-  } catch (e) {}
+// iPhones only allow the motion prompt straight from a tap, and ask again after every fresh open.
+const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; };
+const motionNeedsAsk = () => typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function';
+let headingOn = false;
+function onHeading(ev) {
+  const S = C.S, h = ev.webkitCompassHeading;
+  if (typeof h === 'number') { if (h < 0) return; S.heading = h; }
+  else if (ev.absolute && ev.alpha != null) S.heading = (360 - ev.alpha) % 360;
+  else return;
+  updateCompass();
 }
+function listenHeading() {
+  if (headingOn) return;
+  headingOn = true;
+  window.addEventListener('deviceorientationabsolute', onHeading);
+  window.addEventListener('deviceorientation', onHeading);
+}
+export const motionOK = () => !motionNeedsAsk() || store('mh-motion') === '1';
+export async function startHeading() {
+  if (headingOn) return true;
+  if (!motionNeedsAsk()) { listenHeading(); return true; }
+  try {
+    const r = await DeviceOrientationEvent.requestPermission();
+    store('mh-motion', r === 'granted' ? '1' : '0');
+    if (r === 'granted') { listenHeading(); return true; }
+  } catch (e) {}
+  return false;
+}
+// allowed before? switch it back on with the first tap after opening the app
+export function wakeHeading() { if (!headingOn && motionOK()) startHeading(); }
+export const camOK = () => store('mh-cam') === '1';
+export const setCam = (ok) => store('mh-cam', ok ? '1' : '0');
 
 // ---------- sound ----------
 function jingleSound() {
@@ -519,10 +553,10 @@ export function openSelfie({ need, title, sub, onOk, allowUpload }) {
   L.innerHTML = `<div class="card selfie" style="text-align:center"><p class="label cyan">${title}</p><p class="soft">${sub}</p>
     <video playsinline muted autoplay style="width:100%;border-radius:10px;border:3px solid var(--line);transform:scaleX(-1);background:#000;aspect-ratio:3/4;object-fit:cover"></video>
     <canvas hidden></canvas><p class="label gold" data-selfie-msg>STARTING CAMERA...</p>
-    <button class="btn" data-sel="snap" disabled>SNAP</button>
+    <div class="snap-row"><button class="btn" data-sel="snap" disabled>SNAP</button><button class="btn ghost" data-sel="force" disabled>PHOTO NOT WORKING? TAKE IT ANYWAY</button></div>
     <div class="row"><button class="link" style="flex:1" data-sel="flash"></button><button class="link" style="flex:1" data-sel="cancel">Cancel</button></div></div>
     <div data-whiteout hidden style="position:fixed;inset:0;background:#fff;z-index:40"></div>`;
-  const video = L.querySelector('video'), canvas = L.querySelector('canvas'), msg = L.querySelector('[data-selfie-msg]'), snap = L.querySelector('[data-sel="snap"]');
+  const video = L.querySelector('video'), canvas = L.querySelector('canvas'), msg = L.querySelector('[data-selfie-msg]'), snap = L.querySelector('[data-sel="snap"]'), force = L.querySelector('[data-sel="force"]');
   const whiteout = L.querySelector('[data-whiteout]'), flashBtn = L.querySelector('[data-sel="flash"]');
   const paintFlash = () => {
     L.classList.toggle('ringlight', !!S.seen.flash);
@@ -534,8 +568,8 @@ export function openSelfie({ need, title, sub, onOk, allowUpload }) {
   const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), 9000));
   Promise.race([loadDetector(), timeout]).then((d) => { detector = d; }).catch(() => { detectorFailed = true; });
   navigator.mediaDevices?.getUserMedia({ video: { facingMode: 'user', width: { ideal: 720 } }, audio: false })
-    .then((s) => { stream = s; video.srcObject = s; snap.disabled = false; msg.textContent = (need > 1 ? `GET ${need} FACES IN THE SHOT` : 'SHOW YOUR FACE') + (S.seen.flash ? ' · TURN YOUR BRIGHTNESS UP' : ''); })
-    .catch(() => { msg.textContent = 'CAMERA BLOCKED. ALLOW CAMERA FOR THIS SITE IN SETTINGS.'; });
+    .then((s) => { stream = s; video.srcObject = s; snap.disabled = false; force.disabled = false; setCam(true); msg.textContent = (need > 1 ? `GET ${need} FACES IN THE SHOT` : 'SHOW YOUR FACE') + (S.seen.flash ? ' · TURN YOUR BRIGHTNESS UP' : ''); })
+    .catch((e) => { if (e?.name === 'NotAllowedError') setCam(false); msg.textContent = 'CAMERA BLOCKED. ALLOW CAMERA FOR THIS SITE IN SETTINGS.'; });
   const fileIn = L.querySelector('[data-sel-file]');
   if (fileIn) fileIn.onchange = () => {
     const f = fileIn.files && fileIn.files[0]; if (!f) return;
@@ -557,7 +591,9 @@ export function openSelfie({ need, title, sub, onOk, allowUpload }) {
     const b = ev.target.closest('[data-sel]'); if (!b) return;
     if (b.dataset.sel === 'cancel') return close();
     if (b.dataset.sel === 'flash') { S.seen.flash = !S.seen.flash; localStorage.setItem('mh-seen', JSON.stringify(S.seen)); paintFlash(); return; }
-    if (b.dataset.sel === 'snap') {
+    if (b.dataset.sel === 'snap' || b.dataset.sel === 'force') {
+      const skip = b.dataset.sel === 'force'; // no face check, just take it
+      if (!video.videoWidth) { msg.textContent = 'CAMERA IS STILL STARTING. TRY AGAIN'; return; }
       if (S.seen.flash) {
         // front flash: full white screen lights the faces, wait for the camera to adjust, then grab the frame
         whiteout.hidden = false;
@@ -566,13 +602,14 @@ export function openSelfie({ need, title, sub, onOk, allowUpload }) {
       canvas.width = video.videoWidth; canvas.height = video.videoHeight;
       canvas.getContext('2d').drawImage(video, 0, 0);
       whiteout.hidden = true;
+      if (skip) { const photo = shrink(canvas, 640, 0.6); canvas.width = 1; close(); onOk(need, photo); return; }
       if (!detector && !detectorFailed) { msg.textContent = 'LOADING FACE CHECK... TAP SNAP AGAIN'; return; }
       let faces = need;
       if (detector) { try { faces = detector.detect(canvas).detections.length; } catch (e) { faces = need; } }
       if (faces >= need) {
         const photo = shrink(canvas, 640, 0.6);
         canvas.width = 1; close(); onOk(faces, photo);
-      } else { msg.textContent = `FOUND ${faces} FACE${faces === 1 ? '' : 'S'}, NEED ${need}. TRY AGAIN`; canvas.width = 1; }
+      } else { msg.textContent = `FOUND ${faces} FACE${faces === 1 ? '' : 'S'}, NEED ${need}. TRY AGAIN, OR TAP TAKE IT ANYWAY`; canvas.width = 1; }
     }
   };
 }
@@ -620,7 +657,7 @@ export async function perkAction(act, el) {
     }
     case 'perk-use': {
       const held = S.room.perks?.[S.pid]?.held;
-      if (held === 'compass') startHeading();
+      if (held === 'compass') { S.compassRot = null; startHeading(); }
       if (held === 'clone') { openClonePlacer(null); return true; }
       const r = await P.usePerk(db, code, S.pid);
       if (!r.ok) C.toast(r.reason); else if (r.note) C.toast(r.note);
@@ -629,7 +666,7 @@ export async function perkAction(act, el) {
     case 'clone-open': { openClonePlacer(el.dataset.key); return true; }
     case 'ghost': { const ok = await P.ghostDodge(db, code, S.pid, el.dataset.key); C.toast(ok ? 'Ghost Mode! You stayed hidden' : 'Too late!'); return true; }
     case 'compass-hide': S.hideCompass = C.now(); return true;
-    case 'compass-live': startHeading(); C.toast('Allow motion if your phone asks, then turn in a circle'); S.modalKey = ''; return true;
+    case 'compass-live': { const ok = await startHeading(); C.toast(ok ? 'Compass on. Hold your phone flat' : 'Motion is blocked. Close the app fully, reopen it, then tap Allow'); S.modalKey = ''; return true; }
     case 'poke-ok':
       S.dismissed = { ...(S.dismissed || {}), [el.dataset.key]: 1 };
       if (el.dataset.ack) await P.pokeAck(db, code, el.dataset.key);

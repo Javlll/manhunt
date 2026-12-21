@@ -1,7 +1,7 @@
 // Perk wheels, recruiting and the camping check. Same db API as engine.js.
-import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=40';
-import { distM } from './geo.js?v=40';
-export { catchCut } from './engine.js?v=40';
+import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=41';
+import { distM } from './geo.js?v=41';
+export { catchCut } from './engine.js?v=41';
 
 const R = (code) => `rooms/${code}`;
 const SPIN_COOLDOWN = 120000;
@@ -30,7 +30,7 @@ export const PERK = {
   nothing: { name: 'NOTHING', desc: 'Better luck next time.' },
   snowed: { name: 'SNOWED IN', desc: 'Backfire! Don\'t move for 15 seconds. Hiders know.' },
   clone: { name: 'CLONE (BETA)', desc: 'Drop a fake dot near you with anyone\'s name on it. It lasts 1 minute and shows up on any Radar. Use it anytime, or when a seeker scans.' },
-  invis: { name: 'INVISIBILITY', desc: '20 seconds where tags don\'t count.' },
+  invis: { name: 'INVULNERABILITY', desc: '20 seconds where tags don\'t count.' },
   sight: { name: 'SEEKER SIGHT', desc: 'See every seeker for 2 seconds.' },
   closest: { name: 'CLOSEST SEEKER', desc: 'Find the closest seeker for 8 seconds. Within 30 m (about 100 ft) you see their exact spot, and they get told. Farther away, you just see a circle they are somewhere in.' },
   ghost: { name: 'GHOST MODE', desc: 'Block one Radar scan. You\'ll get a popup when a seeker scans.' },

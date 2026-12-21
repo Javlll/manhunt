@@ -1,6 +1,8 @@
 // Manhunt Live game engine. Every rule lives here, written against the small db API
 // in db.js, so phones and the simulation run exactly the same code.
 
+import { nearJail, JOINVILLE } from './geo.js?v=41';
+
 export const ROSTER = ['Javi', 'Jeran', 'Michelle', 'Alisson', 'Tall Brian', 'Short Brian',
   'Esiake', 'Miles', 'Massion', 'Tami', 'Stacey'];
 export const pidOf = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -213,7 +215,7 @@ export async function tagHider(db, code, seekerPid, hiderPid) {
   const s = room.state?.[seekerPid], h = room.state?.[hiderPid];
   if (!s || s.status !== 'seeker') return { ok: false, reason: 'Only seekers can tag' };
   if (!h || h.status !== 'free') return { ok: false, reason: 'That player is not free' };
-  if (Object.values(room.effects || {}).some((x) => x.type === 'invis' && x.by === hiderPid && now < x.until)) return { ok: false, reason: "They're invisible! Tag doesn't count" };
+  if (Object.values(room.effects || {}).some((x) => x.type === 'invis' && x.by === hiderPid && now < x.until)) return { ok: false, reason: "They're invulnerable! Tag doesn't count" };
   let reason = '';
   const res = await db.tx(`${R(code)}/catches/${hiderPid}`, (cur) => {
     if (cur && cur.status === 'pending') { reason = 'Someone already tagged them'; return undefined; }
@@ -255,6 +257,32 @@ const ONE_BREAK = 'Only one jailbreak per round';
 export const breakUsed = (room, pid) => !!room?.freedBy?.[pid];
 const breakPending = (room, pid, except) => Object.entries(room?.rescues || {}).some(([p, r]) => p !== except && r.status === 'pending' && r.rescuer === pid);
 
+// freeing someone only works at the jail: same radius as the "A hider is near the jail!" alert.
+// recentMs lets a prisoner say "I got freed" shortly after their rescuer ran off.
+export function atJail(room, pid, now, recentMs = 0) {
+  if (room?.players?.[pid]?.bot) return true;
+  const l = room?.locs?.[pid], jail = room?.jail || JOINVILLE.jail;
+  if (!l) return false;
+  if (now - l.t < 60000 && nearJail(l, jail, l.acc)) return true;
+  return recentMs > 0 && !!l.jailT && now - l.jailT < recentMs;
+}
+
+// ---------- ready check: nobody starts until every phone has location, camera and compass allowed ----------
+export const READY_LOC_MS = 180000;
+export function missingFor(room, pid, now) {
+  const p = room?.players?.[pid];
+  if (!p || p.bot) return [];
+  const out = [], l = room.locs?.[pid], r = room.ready?.[pid] || {};
+  if (!l || now - l.t > READY_LOC_MS) out.push('location');
+  if (!r.cam) out.push('camera');
+  if (!r.motion) out.push('compass');
+  return out;
+}
+export function notReady(room, now) {
+  return Object.entries(room?.players || {}).filter(([, p]) => p.approved && p.playing)
+    .map(([pid]) => ({ pid, missing: missingFor(room, pid, now) })).filter((x) => x.missing.length);
+}
+
 export async function rescue(db, code, rescuerPid, prisonerPid) {
   const room = await db.get(R(code));
   const now = db.now();
@@ -262,6 +290,7 @@ export async function rescue(db, code, rescuerPid, prisonerPid) {
   if (room.state?.[rescuerPid]?.status !== 'free') return { ok: false, reason: 'Only free hiders can rescue' };
   if (breakUsed(room, rescuerPid)) return { ok: false, reason: `You already used yours. ${ONE_BREAK}` };
   if (breakPending(room, rescuerPid, prisonerPid)) return { ok: false, reason: `You're already freeing someone. ${ONE_BREAK}` };
+  if (!atJail(room, rescuerPid, now)) return { ok: false, reason: 'Get to the jail first. You have to be there to free someone' };
   if (room.state?.[prisonerPid]?.status !== 'jail') return { ok: false, reason: 'They are not in jail' };
   if (room.jailLock && now < room.jailLock.until) return { ok: false, reason: 'Jail is guarded: recruiting in progress' };
   let reason = '';
@@ -280,6 +309,7 @@ export async function rescueClaim(db, code, prisonerPid, rescuerPid) {
   if (room.state?.[prisonerPid]?.status !== 'jail') return { ok: false, reason: "You're not in jail" };
   if (room.state?.[rescuerPid]?.status !== 'free') return { ok: false, reason: 'They are not a free hider' };
   if (breakUsed(room, rescuerPid) || breakPending(room, rescuerPid, prisonerPid)) return { ok: false, reason: `They already freed someone. ${ONE_BREAK}` };
+  if (!atJail(room, rescuerPid, now, 60000)) return { ok: false, reason: "They haven't been at the jail" };
   if (room.jailLock && now < room.jailLock.until) return { ok: false, reason: 'Jail is guarded: recruiting in progress' };
   let reason = '';
   const res = await db.tx(`${R(code)}/rescues/${prisonerPid}`, (cur) => {

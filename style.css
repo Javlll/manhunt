@@ -184,3 +184,10 @@ body.storymode{overflow:hidden}
 .pf-foot{position:absolute;left:0;right:0;bottom:0;padding:16px 16px calc(20px + env(safe-area-inset-bottom));display:flex;justify-content:space-between;gap:12px;background:rgba(5,3,15,.6)}
 .pf-foot .btn{width:auto;padding:0 20px}
 body.touring .pf-foot{bottom:130px}
+.bx{flex:none;margin-left:auto;width:36px;height:36px;margin-top:-6px;margin-bottom:-6px;margin-right:-6px;display:inline-flex;align-items:center;justify-content:center;background:none;border:0;color:inherit;font-size:18px;font-weight:700;cursor:pointer}
+.toast{cursor:pointer;padding-right:40px}.toast .bx{position:absolute;top:4px;right:4px;margin:0}
+.jam{border-color:var(--coral);background:#3A1626;text-align:center;align-items:center;gap:8px;padding:20px 16px}
+.jam .label{color:var(--coral)}.jam .big{font-size:30px;color:#fff}.jam .timer{font-size:52px;color:var(--coral)}.jam .soft{margin:0}
+.snap-row{display:grid;grid-template-columns:1.25fr 1fr;gap:10px;align-items:stretch}.snap-row .btn{height:auto;min-height:64px}
+.snap-row [data-sel="force"]{font-size:12px;line-height:1.25;padding:6px 8px}
+#layer.ringlight .card.selfie [data-sel="force"]{color:#0E0B1F;background:#fff;border-color:#0E0B1F}
