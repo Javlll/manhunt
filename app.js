@@ -1,12 +1,12 @@
-import { firebaseDB, memoryDB } from './db.js?v=36';
-import * as E from './engine.js?v=36';
-import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=36';
-import * as P from './perks.js?v=36';
-import * as PU from './perks-ui.js?v=36';
-import * as FX from './fx.js?v=36';
-import { openZoneEditor, savedZone } from './zone-edit.js?v=36';
-import * as CH from './chat.js?v=36';
-import { firebaseConfig } from './firebase-config.js?v=36';
+import { firebaseDB, memoryDB } from './db.js?v=37';
+import * as E from './engine.js?v=37';
+import { JOINVILLE, zoneStatus, nearJail, distM } from './geo.js?v=37';
+import * as P from './perks.js?v=37';
+import * as PU from './perks-ui.js?v=37';
+import * as FX from './fx.js?v=37';
+import { openZoneEditor, savedZone } from './zone-edit.js?v=37';
+import * as CH from './chat.js?v=37';
+import { firebaseConfig } from './firebase-config.js?v=37';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -55,12 +55,12 @@ function toast(msg, html) { S.toast = msg || (html ? ' ' : ''); S.toastHtml = ht
 // ---------- start ----------
 async function init() {
   if (params.has('spin')) {
-    const m = await import('./spinlab.js?v=36');
+    const m = await import('./spinlab.js?v=37');
     m.runSpinLab({ esc });
     return;
   }
   if (params.has('story')) {
-    const m = await import('./story.js?v=36');
+    const m = await import('./story.js?v=37');
     m.runStory({ esc, ROSTER: E.ROSTER, shrinkUrl, toast: (t) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); } });
     return;
   }
@@ -299,6 +299,7 @@ function lobbyView(ph) {
     ${result}${locationCard()}${hostBits}
     ${scoreboardHtml(ph === 'over' || (r?.n || 0) > 0)}
     ${CH.chatPreviewHtml()}
+    ${profileBar()}
     <div class="row"><button class="link" data-act="howto">How to play</button><button class="link" data-act="more">More</button></div></div>`;
 }
 
@@ -352,9 +353,35 @@ function askProfile() {
     onOk: async (f, photo) => {
       const small = await shrinkUrl(photo, 160, 0.75);
       if (small) await E.setAvatar(S.db, S.code, S.pid, small);
-      PU.savePhoto('profile', photo);
-      toast('Looking good!');
+      S.myPic = { code: S.code, pid: S.pid, img: photo };
+      const key = await PU.savePhoto('profile', photo);
+      // remember which album photo is the current profile pic, so the full-size one can be opened later
+      if (key) await S.db.set(`rooms/${S.code}/avatarKeys/${S.pid}`, key).catch(() => {});
+      toast(key ? 'Looking good! Saved to the album' : 'New pic is set, but it did not save to the album. Check signal');
     } });
+}
+
+// tap your profile at the bottom: full-screen photo, RETAKE PHOTO bottom right (live camera only)
+const profileBar = () => `<button class="profile-bar" data-act="my-profile" aria-label="Open my profile picture">${avatarHtml(S.pid, 40)}<span class="pb-name">${esc(me().name)}</span><span class="label cyan">MY PIC</span></button>`;
+async function openProfile() {
+  const L = document.getElementById('layer'), code = S.code, pid = S.pid;
+  const small = S.room?.avatars?.[pid];
+  const mine = S.myPic && S.myPic.code === code && S.myPic.pid === pid ? S.myPic.img : null;
+  const img = mine || small;
+  L.hidden = false;
+  L.innerHTML = `<div class="profile-full">${img ? `<img data-pf-img src="${img}" alt="Your profile picture">` : `<div class="pf-none">${avatarHtml(pid, 160)}<p class="soft">No photo yet.</p></div>`}
+    <div class="pf-foot"><button class="btn ghost sm" data-pf="close">BACK</button><button class="btn sm" data-pf="retake">${img ? 'RETAKE PHOTO' : 'TAKE PHOTO'}</button></div></div>`;
+  L.onclick = (ev) => {
+    const b = ev.target.closest('[data-pf]'); if (!b) return;
+    L.onclick = null; L.hidden = true; L.innerHTML = '';
+    if (b.dataset.pf === 'retake') askProfile();
+  };
+  const key = S.room?.avatarKeys?.[pid];
+  if (!mine && key) {
+    const ph = await S.db.get(`photos/${code}/${key}`).catch(() => null);
+    const el = L.querySelector('[data-pf-img]');
+    if (ph?.img) { S.myPic = { code, pid, img: ph.img }; if (el) el.src = ph.img; }
+  }
 }
 
 function playerPanel(approved) {
@@ -431,6 +458,7 @@ function gameView(ph) {
     <div class="feed">${feed(3)}</div>
     ${CH.chatPreviewHtml()}
     <div class="spacer"></div>
+    ${profileBar()}
     <div class="row"><button class="link" style="flex:1" data-act="out">I'm out</button><button class="link danger" style="flex:1" data-act="stop">Stop game</button><button class="link" data-act="more">More</button></div></div>`;
 }
 
@@ -589,14 +617,14 @@ async function openAlbum(code) {
   S.album.items = Object.entries(raw).map(([k, v]) => ({ k, ...v })).sort((x, y) => x.t - y.t);
   renderAlbum();
 }
-const KIND = { squad: 'SEEKER SELFIE', hider: 'HIDER SELFIE', recruit: 'RECRUIT' };
+const KIND = { profile: 'PROFILE PIC', squad: 'SEEKER SELFIE', hider: 'HIDER SELFIE', recruit: 'RECRUIT' };
 function renderAlbum() {
   const A = S.album, L = document.getElementById('layer');
   if (!A) { L.hidden = true; L.innerHTML = ''; return; }
   L.hidden = false;
   if (A.open) {
     const p = A.open;
-    L.innerHTML = `<div class="card" style="text-align:center"><p class="label cyan">${KIND[p.kind] || 'SELFIE'} · ROUND ${p.round}</p><h2>${esc(p.name)}</h2>
+    L.innerHTML = `<div class="card" style="text-align:center"><p class="label cyan">${KIND[p.kind] || 'SELFIE'}${p.round ? ` · ROUND ${p.round}` : ''}</p><h2>${esc(p.name)}</h2>
       <img src="${p.img}" alt="Selfie by ${esc(p.name)}" style="width:100%;border-radius:10px;border:3px solid var(--line)">
       <p class="muted">${new Date(p.t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}${p.perk ? ' · got ' + esc(P.PERK[p.perk]?.name || p.perk) : ''}</p>
       <a class="btn sm" style="display:flex;align-items:center;justify-content:center;text-decoration:none" href="${p.img}" download="manhunt-${esc(p.name).replace(/\W+/g, '-')}-r${p.round}-${p.t}.jpg">DOWNLOAD</a>
@@ -605,7 +633,7 @@ function renderAlbum() {
   } else {
     const items = A.items;
     L.innerHTML = `<div class="card"><div class="row between"><p class="label cyan">SELFIE ALBUM · ROOM ${esc(A.code)}</p><p class="label">${items ? items.length : '...'}</p></div>
-      ${!items ? '<p class="muted">Loading photos...</p>' : !items.length ? '<p class="muted">No selfies yet. They show up here after every spin and recruit.</p>' :
+      ${!items ? '<p class="muted">Loading photos...</p>' : !items.length ? '<p class="muted">No selfies yet. Profile pics, spins and recruits show up here.</p>' :
       `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px">${items.map((p, i) => `<button data-alb="open" data-i="${i}" style="padding:0;border:2px solid var(--line);border-radius:6px;background:none;cursor:pointer;aspect-ratio:3/4;overflow:hidden"><img src="${p.img}" alt="${esc(p.name)}" style="width:100%;height:100%;object-fit:cover;display:block"></button>`).join('')}</div>`}
       <button class="link" data-alb="close">Close</button></div>`;
   }
@@ -716,6 +744,7 @@ document.addEventListener('click', async (ev) => {
       case 'more': moreMenu(); break;
       case 'album': closeModal(); await openAlbum(code); break;
       case 'reprofile': closeModal(); askProfile(); break;
+      case 'my-profile': openProfile(); break;
       case 'close': closeModal(); break;
       case 'bot-add': await E.addBot(db, code); closeModal(); toast('Test Bot joined. It never moves and says yes to everything after 10-30 s.'); break;
       case 'bot-remove': await E.removeBot(db, code); closeModal(); toast('Test Bot removed'); break;
