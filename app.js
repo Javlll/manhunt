@@ -1,14 +1,14 @@
-import { firebaseDB, memoryDB } from './db.js?v=55';
-import * as E from './engine.js?v=55';
-import { JOINVILLE, zoneStatus, nearJail, distM, bearingDeg } from './geo.js?v=55';
-import { FACES } from './faces.js?v=55';
-import * as P from './perks.js?v=55';
-import * as PU from './perks-ui.js?v=55';
-import * as FX from './fx.js?v=55';
-import { openZoneEditor, savedZone } from './zone-edit.js?v=55';
-import * as CH from './chat.js?v=55';
-import { startUpdater, VERSION } from './update.js?v=55';
-import { firebaseConfig } from './firebase-config.js?v=55';
+import { firebaseDB, memoryDB } from './db.js?v=56';
+import * as E from './engine.js?v=56';
+import { JOINVILLE, zoneStatus, nearJail, distM, bearingDeg } from './geo.js?v=56';
+import { FACES } from './faces.js?v=56';
+import * as P from './perks.js?v=56';
+import * as PU from './perks-ui.js?v=56';
+import * as FX from './fx.js?v=56';
+import { openZoneEditor, savedZone } from './zone-edit.js?v=56';
+import * as CH from './chat.js?v=56';
+import { startUpdater, VERSION } from './update.js?v=56';
+import { firebaseConfig } from './firebase-config.js?v=56';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -60,7 +60,7 @@ const BETA = params.has('beta'), SAVE = BETA ? 'mh-beta' : 'mh';
 function loadBeta() {
   if (S.B || S.betaLoading || !E.videosOn(S.room)) return;
   S.betaLoading = true;
-  return import('./beta.js?v=55').then((m) => {
+  return import('./beta.js?v=56').then((m) => {
     m.initBeta({ demo: DEMO, S, esc, nameOf, now, render, toast, beep, phase, isHost, showReel: PU.showReel, faceDetector: PU.faceDetector, micResult: (ok) => { PU.setCam(true); PU.setMic(ok); } });
     S.B = m; render();
   }).catch(() => {}).finally(() => { S.betaLoading = false; });
@@ -69,12 +69,12 @@ const betaOn = () => (E.videosOn(S.room) ? S.B : null);
 
 async function init() {
   if (params.has('spin')) {
-    const m = await import('./spinlab.js?v=55');
+    const m = await import('./spinlab.js?v=56');
     m.runSpinLab({ esc });
     return;
   }
   if (params.has('story')) {
-    const m = await import('./story.js?v=55');
+    const m = await import('./story.js?v=56');
     m.runStory({ esc, ROSTER: E.ROSTER, shrinkUrl, toast: (t) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); } });
     return;
   }
@@ -87,7 +87,7 @@ async function init() {
     if (DEMO) { localStorage.setItem('mh-demo-uid', S.uid); await setupDemo(); }
     if (params.get('album')) { render(); setInterval(loop, 500); return openAlbum(params.get('album').toUpperCase()); }
     if (params.get('reel')) {
-      const code = params.get('reel').toUpperCase(), m = await import('./beta.js?v=55');
+      const code = params.get('reel').toUpperCase(), m = await import('./beta.js?v=56');
       const rd = await S.db.get(`rooms/${code}/round`).catch(() => null);
       render();
       return m.openReel(S.db, code, () => { location.href = location.pathname; }, !!rd && ['hide', 'seek'].includes(E.effectivePhase(rd, now())) && now() < (rd.endsAt || 0) + 120000);
@@ -1014,7 +1014,7 @@ document.addEventListener('click', async (ev) => {
       case 'tut-close': S.seen.tut = 1; S.tut = 0; saveSeen(); renderModal(true); break;
       case 'toast-x': S.toast = ''; render(); break;
       case 'bonk': {
-        const m = await import('./bonk.js?v=55'), st = S.room.state || {}, cols = ['#FF6B6B', '#5EE6A8', '#4CC9F0', '#FFD23F'];
+        const m = await import('./bonk.js?v=56'), st = S.room.state || {}, cols = ['#FF6B6B', '#5EE6A8', '#4CC9F0', '#FFD23F'];
         if (phase() !== 'hide') break;
         const pids = Object.keys(S.room.players || {}).filter((p) => p !== S.pid && S.room.players[p].approved), hid = pids.filter((p) => st[p]?.role === 'hider');
         const faces = (hid.length ? hid : pids).map((p, i) => ({ name: nameOf(p), img: S.room.avatars?.[p] || null, color: cols[i % 4] }));
