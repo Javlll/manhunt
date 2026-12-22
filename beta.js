@@ -1,8 +1,8 @@
 // Videos: Confession Cam -> re-roll the perk you're holding, or plead your way out of jail. Plus the highlight reel.
 // On in every room unless the host switches Videos off.
-import * as P from './perks.js?v=49';
-import * as FX from './fx.js?v=49';
-import { question, dare } from './confess.js?v=49';
+import * as P from './perks.js?v=50';
+import * as FX from './fx.js?v=50';
+import { question, dare } from './confess.js?v=50';
 
 let C; // { S, esc, nameOf, now, render, toast, beep, phase, isHost, showReel, faceDetector, micResult }
 // full quality (1080p) turns on once video storage is set up for the project: rooms/SETTINGS/hdVideo = true.
@@ -59,7 +59,7 @@ function startPlea() {
   confess({ role: 'jail', kind: 'jail', title: 'PLEAD YOUR CASE', onDone: freedomWheel });
 }
 // after the jail video: a real wheel, 5% of it is green
-function freedomWheel() {
+export function freedomWheel() {
   const S = C.S, L = $L();
   const shut = () => { idle = null; L.onclick = null; L.hidden = true; L.innerHTML = ''; C.render(); };
   idle = shut; // round over? the wheel goes away too
@@ -91,14 +91,16 @@ function freedomWheel() {
 // ---------- Confession Cam ----------
 const MIMES = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'];
 // the question slide closes when the round ends. A video you're already recording doesn't, so nobody loses one
-let idle = null;
+let idle = null, open = null;
+export function closeAll() { const f = open; open = null; idle = null; if (f) f(); }
 export function closeIdle() { const f = idle; idle = null; if (f) f(); }
 function confess({ role, kind, title, onDone }) {
   const S = C.S, L = $L(), esc = C.esc, round = S.room?.round?.n || 0;
   const opt = { question: question(role), dare: null };
   let type = 'question', stream = null, rec = null, tick = null, url = null, dead = false;
   const stopCam = () => { clearInterval(tick); stream?.getTracks().forEach((t) => t.stop()); stream = null; };
-  const close = () => { dead = true; idle = null; stopCam(); if (url) URL.revokeObjectURL(url); L.onclick = null; L.hidden = true; L.innerHTML = ''; L.classList.remove('ringlight'); C.render(); };
+  const close = () => { dead = true; idle = null; open = null; stopCam(); if (url) URL.revokeObjectURL(url); L.onclick = null; L.hidden = true; L.innerHTML = ''; L.classList.remove('ringlight'); C.render(); };
+  open = close;
   const head = `<p class="label gold">CONFESSION CAM</p>`;
 
   function slide() {
@@ -205,10 +207,10 @@ function idb() {
   });
 }
 async function store(mode, fn) { const d = await idb(); return new Promise((res, rej) => { const t = d.transaction('clips', mode), q = fn(t.objectStore('clips')); t.oncomplete = () => { d.close(); res(q?.result); }; t.onerror = () => { d.close(); rej(t.error); }; }); }
-async function keep(c) { pending++; memClips.set(c.id, c); try { const buf = await c.blob.arrayBuffer(); await store('readwrite', (s) => s.put({ id: c.id, code: c.code, meta: c.meta, buf })); } catch (e) {} }
+async function keep(c) { pending++; memClips.set(c.id, c); if (C.demo) return; try { const buf = await c.blob.arrayBuffer(); await store('readwrite', (s) => s.put({ id: c.id, code: c.code, meta: c.meta, buf })); } catch (e) {} }
 async function waiting() {
   let list = [];
-  try { list = (await store('readonly', (s) => s.getAll())) || []; } catch (e) {}
+  if (!C.demo) try { list = (await store('readonly', (s) => s.getAll())) || []; } catch (e) {}
   const all = new Map([...memClips].map(([id, c]) => [id, c]));
   for (const c of list) if (!all.has(c.id)) all.set(c.id, { ...c, blob: new Blob([c.buf], { type: c.meta.mime }) });
   return [...all.values()];
@@ -239,7 +241,7 @@ export async function flush() {
         await C.S.db.set(`${base}/meta/${c.id}`, { ...c.meta, n });
       }
       memClips.delete(c.id);
-      try { await store('readwrite', (st) => st.delete(c.id)); } catch (e) {}
+      if (!C.demo) try { await store('readwrite', (st) => st.delete(c.id)); } catch (e) {}
       pending = Math.max(0, pending - 1); C.render();
     }
   } catch (e) { /* no signal: the timer tries again */ } finally { busy = false; }
