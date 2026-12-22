@@ -1,7 +1,7 @@
 // Perk wheels, recruiting and the camping check. Same db API as engine.js.
-import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=48';
-import { distM } from './geo.js?v=48';
-export { catchCut } from './engine.js?v=48';
+import { effectivePhase, log, bump, checkRoundEnd, videosOn } from './engine.js?v=49';
+import { distM } from './geo.js?v=49';
+export { catchCut } from './engine.js?v=49';
 
 const R = (code) => `rooms/${code}`;
 const SPIN_COOLDOWN = 120000;
@@ -22,7 +22,7 @@ export const HIDER_WHEEL = [
 export const PERK = {
   radar: { name: 'RADAR', desc: 'See every hider for 10 seconds. Hiders with Ghost Mode get 5 seconds to block it.' },
   compass: { name: 'COMPASS', desc: 'An arrow points to the closest hider for 20 seconds.' },
-  lastseen: { name: 'LAST SEEN', desc: 'Find out which hider moved the least in the last minute.' },
+  lastseen: { name: 'LAST SEEN', desc: 'Shows the hider who has stayed still the longest: their name, how far away they were, and an arrow in that direction.' },
   hotcold: { name: 'HOT & COLD', desc: '30 seconds of cold to HOT as you get closer to a hider.' },
   jingle: { name: 'JINGLE BELLS', desc: 'A random hider\'s phone plays HO HO HO and flashes.' },
   jammer: { name: 'JAMMER', desc: 'Hiders can\'t spin or use perks for 1 minute. They can still free people from jail, and Ghost Mode still works.' },
@@ -38,7 +38,7 @@ export const PERK = {
   exposed: { name: 'EXPOSED!', desc: 'Backfire! Seekers see your spot for 8 seconds. MOVE!' },
 };
 // how long each effect lasts (ms)
-export const DUR = { lastseen: 10000, radar: 10000, compass: 20000, hotcold: 30000, jingle: 6000, jammer: 60000, gas: 60000, snowed: 15000,
+export const DUR = { lastseen: 15000, radar: 10000, compass: 20000, hotcold: 30000, jingle: 6000, jammer: 60000, gas: 60000, snowed: 15000,
   invis: 20000, sight: 2000, closest: 8000, hotfeet: 165000, exposed: 8000, campfreeze: 20000 };
 export const GHOST_WINDOW = 5000, INVIS_MAX_FREEZE = 15000, RECRUIT_LOCK = 60000, CAMP_SEC = 90, CAMP_WARN = 90;
 const INSTANT = new Set(['nothing', 'snowed', 'exposed']);
@@ -108,17 +108,18 @@ export async function spin(db, code, pid, rng = Math.random) {
   return { ok: true, perk };
 }
 
-// ---------- BETA: re-roll a perk you don't like, paid for with a confession video. 2 per round, 1 minute apart ----------
+// ---------- re-roll a perk you're holding (or a NOTHING), paid for with a confession video. 2 per round, 1 minute apart.
+// Used your perk already? Then there's nothing to re-roll until you spin again ----------
 export const REROLLS = 2;
 export const rerollCooldown = (room) => (isFast(room) ? 15000 : 60000);
 export function rerollInfo(room, pid, now) {
   const p = room?.perks?.[pid] || {}, st = room?.state?.[pid];
   const left = REROLLS - (p.rerolls || 0), readyAt = p.rerollAt ? p.rerollAt + rerollCooldown(room) : 0;
   let why = '';
-  if (!room?.settings?.beta || !room?.settings?.perks) why = 'Re-rolls are off';
+  if (!videosOn(room) || !room?.settings?.perks) why = 'Re-rolls are off';
   else if (effectivePhase(room.round, now) !== 'seek') why = 'Only while seeking';
   else if (!st || !['seeker', 'free'].includes(st.status)) why = 'Not right now';
-  else if (!p.last) why = 'Spin first';
+  else if (!p.held && p.last !== 'nothing') why = 'No perk to re-roll';
   else if (left <= 0) why = 'No re-rolls left this round';
   else if (st.role === 'hider' && isJammed(room, now)) why = 'Perks jammed!';
   else if (now < readyAt) why = 'cooldown';
@@ -143,22 +144,24 @@ export async function reroll(db, code, pid, rng = Math.random) {
   }
   return { ok: true, perk, left: REROLLS - (cur0.rerolls || 0) - 1 };
 }
-// ---------- BETA: plead your case from jail. One try per jail visit, 5% chance to walk ----------
+// ---------- plead your case from jail: a video, then a wheel. 5% chance to walk, one try every 2 minutes ----------
 export const JAIL_ODDS = 0.05;
+export const pleaCooldown = (room) => (isFast(room) ? 20000 : 120000);
+export const pleaReadyAt = (room, pid) => { const t = room?.state?.[pid]?.pleaded; return t ? t + pleaCooldown(room) : 0; };
 export function pleaInfo(room, pid, now) {
   const st = room?.state?.[pid];
-  if (!room?.settings?.beta || effectivePhase(room.round, now) !== 'seek' || st?.status !== 'jail') return 'Not right now';
-  if (st.pleaded) return 'One try per jail visit';
+  if (!videosOn(room) || effectivePhase(room.round, now) !== 'seek' || st?.status !== 'jail') return 'Not right now';
+  if (pleaReadyAt(room, pid) > now) return 'cooldown';
   if (jailLock(room, now)) return 'Jail is locked while they recruit';
   return '';
 }
 export async function pleadCase(db, code, pid, rng = Math.random) {
   const room = await db.get(R(code)), now = db.now(), why = pleaInfo(room, pid, now);
-  if (why) return { ok: false, reason: why };
+  if (why) return { ok: false, reason: why === 'cooldown' ? 'One try every 2 minutes' : why };
   const free = rng() < JAIL_ODDS;
   const res = await db.tx(`${R(code)}/state/${pid}`, (st) => {
-    if (!st || st.status !== 'jail' || st.pleaded) return undefined;
-    return free ? { ...st, status: 'free', freeSince: now, caughtAt: null, caughtBy: null, pleaded: null } : { ...st, pleaded: true };
+    if (!st || st.status !== 'jail' || (st.pleaded || 0) + pleaCooldown(room) > now) return undefined;
+    return free ? { ...st, status: 'free', freeSince: now, caughtAt: null, caughtBy: null, pleaded: null } : { ...st, pleaded: now };
   });
   if (!res.committed) return { ok: false, reason: 'Not in jail anymore' };
   if (free) await log(db, code, `${(await db.get(`${R(code)}/players/${pid}/name`)) || pid} talked their way out of jail!`);

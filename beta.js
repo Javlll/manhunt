@@ -1,10 +1,10 @@
-// BETA ONLY. Loaded when a room was made with the ?beta=1 link (or for the ?reel=CODE page).
-// The party game never loads this file. Confession Cam -> re-roll a perk, or plead your way out of jail.
-import * as P from './perks.js?v=48';
-import * as FX from './fx.js?v=48';
-import { question, dare } from './confess.js?v=48';
+// Videos: Confession Cam -> re-roll the perk you're holding, or plead your way out of jail. Plus the highlight reel.
+// On in every room unless the host switches Videos off.
+import * as P from './perks.js?v=49';
+import * as FX from './fx.js?v=49';
+import { question, dare } from './confess.js?v=49';
 
-let C; // { S, esc, nameOf, now, render, toast, beep, phase, isHost, showReel, faceDetector }
+let C; // { S, esc, nameOf, now, render, toast, beep, phase, isHost, showReel, faceDetector, micResult }
 // full quality (1080p) turns on once video storage is set up for the project: rooms/SETTINGS/hdVideo = true.
 // Until then videos are smaller, so they can't fill up the game database.
 let hd = false;
@@ -18,23 +18,24 @@ export const clipRoom = (code) => `rooms/${code}clip`; // its own spot in the da
 // ---------- buttons that plug into the game ----------
 export function rerollBtn() {
   const S = C.S, i = P.rerollInfo(S.room, S.pid, C.now());
-  if (['Re-rolls are off', 'Spin first', 'Not right now', 'Only while seeking'].includes(i.why)) return '';
+  if (['Re-rolls are off', 'No perk to re-roll', 'Not right now', 'Only while seeking'].includes(i.why)) return '';
   const left = `${i.left} LEFT`;
-  if (!i.why) return `<button class="btn ghost sm" data-act="reroll">RE-ROLL WITH A VIDEO · ${left}</button>`;
+  if (!i.why) return `<button class="btn cyan sm" data-act="reroll">🎥 DON'T LIKE IT? RE-ROLL · ${left}</button>`;
   if (i.why === 'cooldown') return `<button class="btn ghost sm" disabled>RE-ROLL IN <span data-clock="until:${i.readyAt}"></span> · ${left}</button>`;
   return `<button class="btn ghost sm" disabled>${C.esc(i.why.toUpperCase())}</button>`;
 }
 export function jailBtn() {
   const S = C.S, why = P.pleaInfo(S.room, S.pid, C.now());
-  if (!why) return '<button class="btn" data-act="plead">PLEAD YOUR CASE ON VIDEO</button><p class="muted" style="text-align:center;margin:0">Beta. 5% chance you walk free. One try per jail visit.</p>';
+  if (!why) return '<button class="btn" data-act="plead">🎥 RECORD A VIDEO, SPIN FOR FREEDOM</button><p class="muted" style="text-align:center;margin:0">5% chance you walk free. One try every 2 minutes.</p>';
   if (why === 'Not right now') return '';
+  if (why === 'cooldown') return `<button class="btn ghost sm" disabled>FREEDOM SPIN IN <span data-clock="until:${P.pleaReadyAt(S.room, S.pid)}"></span></button>`;
   return `<button class="btn ghost sm" disabled>${C.esc(why.toUpperCase())}</button>`;
 }
 export function savingHtml() { return pending ? `<p class="label gold" style="text-align:center">SAVING ${pending} VIDEO${pending > 1 ? 'S' : ''}<span data-clip-pct>${pct ? ` · ${pct}%` : ''}</span>. KEEP THE APP OPEN</p>` : ''; }
 export function lobbyCard() {
-  return `<div class="card" style="border-color:var(--gold)"><p class="label gold">BETA ROOM · NOT THE PARTY GAME</p>
-    <p class="soft">Extra stuff that's on here: re-roll a perk with a confession video, plead your case from jail, and the highlight reel.</p>
-    ${savingHtml()}${C.isHost() && (C.S.room.round?.n || 0) > 0 ? '<button class="btn cyan" data-act="play-reel">PLAY THE HIGHLIGHT REEL</button>' : ''}</div>`;
+  const S = C.S, reel = C.isHost() && (S.room.round?.n || 0) > 0 && !['hide', 'seek'].includes(C.phase()) ? '<button class="btn cyan" data-act="play-reel">PLAY THE HIGHLIGHT REEL</button>' : '';
+  if (!S.room.settings?.beta) return savingHtml() + reel;
+  return `<div class="card" style="border-color:var(--gold)"><p class="label gold">TEST ROOM · NOT THE PARTY ROOM</p><p class="soft">Fast timers and a Test Bot, so you can try things alone.</p>${savingHtml()}${reel}</div>`;
 }
 export async function action(act) {
   const S = C.S;
@@ -54,25 +55,37 @@ function startReroll() {
 }
 function startPlea() {
   const S = C.S, why = P.pleaInfo(S.room, S.pid, C.now());
-  if (why) { C.toast(why); return; }
-  confess({ role: 'jail', kind: 'jail', title: 'PLEAD YOUR CASE', onDone: async () => {
-    const r = await P.pleadCase(S.db, S.code, S.pid);
-    if (!r.ok) { C.toast(`${r.reason}. Your video still made the reel`); return; }
-    verdict(r.free);
-  } });
+  if (why) { C.toast(why === 'cooldown' ? 'One try every 2 minutes' : why); return; }
+  confess({ role: 'jail', kind: 'jail', title: 'PLEAD YOUR CASE', onDone: freedomWheel });
 }
-function verdict(free) {
-  const L = $L();
+// after the jail video: a real wheel, 5% of it is green
+function freedomWheel() {
+  const S = C.S, L = $L();
+  const shut = () => { idle = null; L.onclick = null; L.hidden = true; L.innerHTML = ''; C.render(); };
+  idle = shut; // round over? the wheel goes away too
   L.hidden = false; L.classList.remove('ringlight');
-  L.innerHTML = '<div class="card" style="text-align:center"><p class="label gold">THE JURY IS THINKING</p><p class="count" data-j>...</p></div>';
-  setTimeout(() => {
-    if (!L.querySelector('[data-j]')) return;
-    if (free) { C.beep(4, 1200); }
-    L.innerHTML = free
-      ? '<div class="card" style="text-align:center;border-color:var(--mint)"><p class="label mint">THE JURY BOUGHT IT</p><p class="big" style="font-size:44px;color:var(--mint)">YOU\'RE FREE!</p><p class="soft">That was the 5%. RUN!</p><button class="btn mint" data-j-ok>GO</button></div>'
-      : '<div class="card" style="text-align:center;border-color:var(--coral)"><p class="label coral">THE JURY LAUGHED</p><p class="big" style="font-size:44px;color:var(--coral)">DENIED</p><p class="soft">Back to jail. You get another try if you get caught again.</p><button class="btn" data-j-ok>FINE</button></div>';
-    L.onclick = (ev) => { if (ev.target.closest('[data-j-ok]')) { L.onclick = null; L.hidden = true; L.innerHTML = ''; C.render(); } };
-  }, 2200);
+  L.innerHTML = `<div class="card" style="text-align:center;border-color:var(--gold);align-items:center"><p class="label gold">SPIN FOR FREEDOM</p>
+    <div class="fw"><div class="fw-wheel"><span style="transform:rotate(9deg)">FREE</span></div><div class="fw-pin"></div></div>
+    <p class="big" style="font-size:30px;margin:0" data-fw-t>GREEN = YOU'RE OUT</p><p class="soft" style="margin:0" data-fw-s>95% you stay. 5% you walk.</p>
+    <button class="btn" data-fw="spin" style="align-self:stretch">SPIN IT</button></div>`;
+  L.onclick = async (ev) => {
+    const b = ev.target.closest('[data-fw]'); if (!b || b.disabled) return;
+    if (b.dataset.fw === 'close') return shut();
+    b.disabled = true; b.textContent = 'COME ON...';
+    const r = await P.pleadCase(S.db, S.code, S.pid).catch(() => ({ ok: false, reason: 'No signal' }));
+    const t = L.querySelector('[data-fw-t]'), s = L.querySelector('[data-fw-s]'), w = L.querySelector('.fw-wheel');
+    if (!w) return;
+    const end = (big, small, color, btn) => { t.textContent = big; t.style.color = color; s.textContent = small; b.disabled = false; b.textContent = btn; b.dataset.fw = 'close'; };
+    if (!r.ok) { end('NO SPIN', `${r.reason}. Your video still made the reel.`, 'var(--gold)', 'OK'); return; }
+    // green is 0-18 degrees. Losing sometimes stops right next to it, because that's funnier
+    const a = r.free ? 4 + Math.random() * 10 : Math.random() < 0.35 ? (Math.random() < 0.5 ? 21 + Math.random() * 8 : 349 + Math.random() * 8) : 30 + Math.random() * 315;
+    w.style.transform = `rotate(${360 * 7 + 360 - a}deg)`;
+    for (let k = 0; k < 14; k++) setTimeout(() => { if (w.isConnected) C.beep(1, 500 + k * 12); }, 70 * k + k * k * 16);
+    setTimeout(() => {
+      if (!w.isConnected) return;
+      if (r.free) { C.beep(4, 1200); end("YOU'RE FREE!", 'That was the 5%. RUN!', 'var(--mint)', 'GO GO GO'); } else { C.beep(1, 200); end('STILL IN JAIL', 'Try again in 2 minutes.', 'var(--coral)', 'FINE'); }
+    }, 4600);
+  };
 }
 
 // ---------- Confession Cam ----------
@@ -86,7 +99,7 @@ function confess({ role, kind, title, onDone }) {
   let type = 'question', stream = null, rec = null, tick = null, url = null, dead = false;
   const stopCam = () => { clearInterval(tick); stream?.getTracks().forEach((t) => t.stop()); stream = null; };
   const close = () => { dead = true; idle = null; stopCam(); if (url) URL.revokeObjectURL(url); L.onclick = null; L.hidden = true; L.innerHTML = ''; L.classList.remove('ringlight'); C.render(); };
-  const head = `<p class="label gold">CONFESSION CAM · BETA</p>`;
+  const head = `<p class="label gold">CONFESSION CAM</p>`;
 
   function slide() {
     idle = close;
@@ -105,18 +118,30 @@ function confess({ role, kind, title, onDone }) {
       <button class="btn coral" data-cc="rec" disabled>RECORD</button><button class="link" data-cc="cancel">Cancel</button></div>`;
     const v = L.querySelector('video'), msg = L.querySelector('[data-cc-msg]'), b = L.querySelector('[data-cc="rec"]');
     if (typeof MediaRecorder === 'undefined') { msg.textContent = "THIS PHONE CAN'T RECORD VIDEO IN THE BROWSER. UPDATE IT FIRST"; return; }
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', ...(hd ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 } } : { width: { ideal: 854 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } }) }, audio: true });
-    } catch (e) { msg.textContent = 'ALLOW THE CAMERA AND MICROPHONE, THEN TRY AGAIN'; b.disabled = false; b.textContent = 'TRY AGAIN'; b.dataset.cc = 'cam'; return; }
+    FX.stopSound();
+    const size = hd ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 } } : { width: { ideal: 854 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } };
+    let err = null; stream = null;
+    // best first, then simpler, then with no sound, so one blocked thing doesn't kill the whole video
+    for (const want of [{ video: { facingMode: 'user', ...size }, audio: true }, { video: { facingMode: 'user' }, audio: true }, { video: { facingMode: 'user' }, audio: false }]) {
+      try { stream = await navigator.mediaDevices.getUserMedia(want); break; } catch (e) { err = e; }
+    }
     if (dead) { stopCam(); return; }
-    v.srcObject = stream; b.disabled = false; msg.textContent = 'FACE IN THE SHOT, THEN HIT RECORD';
+    if (!stream) {
+      msg.textContent = err?.name === 'NotAllowedError' ? 'YOUR CAMERA IS BLOCKED. IPHONE: SETTINGS > APPS > SAFARI > CAMERA > ALLOW. THEN REOPEN THE GAME'
+        : ['NotReadableError', 'AbortError'].includes(err?.name) ? 'ANOTHER APP IS USING YOUR CAMERA. CLOSE IT (OR HANG UP) AND TRY AGAIN' : `CAMERA PROBLEM (${err?.name || 'UNKNOWN'}). TRY AGAIN`;
+      b.disabled = false; b.textContent = 'TRY AGAIN'; b.dataset.cc = 'cam'; return;
+    }
+    const sound = stream.getAudioTracks().length > 0;
+    C.micResult(sound);
+    v.muted = true; v.srcObject = stream; v.play().catch(() => {}); b.disabled = false;
+    msg.textContent = sound ? 'FACE IN THE SHOT, THEN HIT RECORD' : 'YOUR MIC IS BLOCKED, SO THIS ONE HAS NO SOUND. YOU CAN STILL RECORD';
   }
   function record() {
     const v = L.querySelector('video'), msg = L.querySelector('[data-cc-msg]'), b = L.querySelector('[data-cc="rec"]');
     const mime = MIMES.find((m) => { try { return MediaRecorder.isTypeSupported(m); } catch (e) { return false; } });
     const parts = [], t0 = Date.now();
     let face = null; // null = the face check never loaded, so don't nag
-    rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), videoBitsPerSecond: hd ? 5000000 : 700000, audioBitsPerSecond: hd ? 128000 : 64000 });
+    try { rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), videoBitsPerSecond: hd ? 5000000 : 700000, audioBitsPerSecond: hd ? 128000 : 64000 }); } catch (e) { rec = new MediaRecorder(stream); }
     rec.ondataavailable = (e) => { if (e.data?.size) parts.push(e.data); };
     rec.onstop = () => {
       clearInterval(tick);

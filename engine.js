@@ -1,7 +1,7 @@
 // Manhunt Live game engine. Every rule lives here, written against the small db API
 // in db.js, so phones and the simulation run exactly the same code.
 
-import { nearJail, JOINVILLE } from './geo.js?v=48';
+import { nearJail, JOINVILLE } from './geo.js?v=49';
 
 export const ROSTER = ['Javi', 'Jeran', 'Michelle', 'Alisson', 'Tall Brian', 'Short Brian',
   'Esiake', 'Miles', 'Massion', 'Tami', 'Stacey'];
@@ -271,6 +271,8 @@ export function atJail(room, pid, now, recentMs = 0) {
 
 // ---------- ready check: nobody starts until every phone has location, camera and compass allowed, and passed the sound test ----------
 export const READY_LOC_MS = 180000;
+// videos (re-rolls + jail) are on unless the host turns them off
+export const videosOn = (room) => room?.settings?.videos !== false;
 export function missingFor(room, pid, now) {
   const p = room?.players?.[pid];
   if (!p || p.bot) return [];
@@ -279,6 +281,7 @@ export function missingFor(room, pid, now) {
   if (!r.cam) out.push('camera');
   if (!r.motion) out.push('compass');
   if (!r.sound) out.push('sound');
+  if (videosOn(room) && !r.mic) out.push('microphone');
   return out;
 }
 export function notReady(room, now) {

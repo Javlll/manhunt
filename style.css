@@ -217,3 +217,15 @@ body.touring .pf-foot{bottom:130px}
 .reel-x{position:absolute;top:calc(env(safe-area-inset-top) + 14px);right:14px;width:48px;height:48px;border:0;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font-size:20px;cursor:pointer}
 .reel-save{position:absolute;top:calc(env(safe-area-inset-top) + 14px);left:14px;height:48px;padding:0 18px;display:flex;align-items:center;border-radius:24px;background:rgba(0,0,0,.55);color:#fff;font-weight:700;font-size:14px;text-decoration:none}.reel-save[hidden]{display:none}
 #modal.top{z-index:34}
+.holes{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.hole{position:relative;aspect-ratio:1;border-radius:14px;background:#0B0918;border:3px solid #000;overflow:hidden;cursor:pointer}
+.hole .tree{position:absolute;left:0;right:0;bottom:-10px;text-align:center;font-size:44px;line-height:1;pointer-events:none}
+.hole .pop{position:absolute;left:50%;bottom:26px;width:66px;height:66px;transform:translate(-50%,115%);transition:transform .13s ease-out;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.hole.up .pop{transform:translate(-50%,0)}.hole.hit .pop{transform:translate(-50%,40%) scale(1.15,.6)}
+.hole .pop img,.hole .pop b{width:64px;height:64px;border-radius:50%;border:3px solid #000;object-fit:cover;display:flex;align-items:center;justify-content:center;color:#0E0B1F;font-family:var(--hd);font-size:22px}
+.yell{position:absolute;left:0;right:0;top:4px;text-align:center;font:400 13px/1.1 var(--hd);color:var(--gold);text-shadow:0 0 4px #000,2px 2px 0 #000;animation:yell .65s ease-out both;pointer-events:none;z-index:2}
+@keyframes yell{from{transform:translateY(16px) scale(.6)}to{transform:translateY(-2px) scale(1.05);opacity:.9}}
+.shake{animation:shake .35s}@keyframes shake{20%{transform:translateX(-9px)}40%{transform:translateX(9px)}60%{transform:translateX(-6px)}80%{transform:translateX(6px)}}
+.fw{position:relative;width:240px;height:240px}.fw-wheel{position:absolute;inset:0;border-radius:50%;border:5px solid #000;box-shadow:0 0 0 4px var(--gold);background:conic-gradient(#5EE6A8 0 18deg,#FF6B6B 18deg 75deg,#D94F4F 75deg 132deg,#FF6B6B 132deg 189deg,#D94F4F 189deg 246deg,#FF6B6B 246deg 303deg,#D94F4F 303deg 360deg);transition:transform 4.4s cubic-bezier(.1,.75,.12,1)}
+.fw-wheel span{position:absolute;left:50%;top:0;height:50%;width:0;transform-origin:50% 100%;display:flex;justify-content:center;font:400 11px/1 var(--hd);color:#0E0B1F;padding-top:12px;white-space:nowrap;writing-mode:vertical-rl}
+.fw-pin{position:absolute;left:50%;top:-14px;transform:translateX(-50%);border:13px solid transparent;border-top:24px solid var(--gold);filter:drop-shadow(0 2px 0 #000)}

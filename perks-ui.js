@@ -1,9 +1,9 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=48';
-import { distM, bearingDeg, centroid, nearJail, inCampArea, zoneStatus, JOINVILLE } from './geo.js?v=48';
-import * as FX from './fx.js?v=48';
-import { nextFace } from './faces.js?v=48';
+import * as P from './perks.js?v=49';
+import { distM, bearingDeg, centroid, nearJail, inCampArea, zoneStatus, JOINVILLE } from './geo.js?v=49';
+import * as FX from './fx.js?v=49';
+import { nextFace } from './faces.js?v=49';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -202,7 +202,7 @@ export function effectBanners(st) {
         if (e.by === me) out.push(`<div class="banner cyan" style="justify-content:space-between">Your clone is up as ${C.esc(C.nameOf(e.as))} ${until(e.until)}</div>`);
         break;
       case 'lastseen':
-        if (e.by === me) out.push(lastSeenHtml(k, e));
+        if (e.by === me && S.minimized?.[k]) out.push(lastSeenHtml(k, e, true));
         break;
       case 'hotcold':
         if (e.by === me) {
@@ -231,27 +231,40 @@ export function noteLocs(room) {
     if (!h.length || h[h.length - 1].t !== l.t) h.push({ t: l.t, lat: l.lat, lng: l.lng });
   }
 }
-function lastSeenHtml(k, e) {
+// Last Seen: who has stayed still the longest, with a rough arrow and the distance to where they were
+function lastSeenHtml(k, e, mini) {
   const S = C.S, room = S.room;
   S.lastSeen = S.lastSeen || {};
   if (!S.lastSeen[k]) {
     const since = e.t - 60000, rows = [];
     for (const [pid, st2] of Object.entries(room.state || {})) {
       if (st2.status !== 'free' || st2.role !== 'hider') continue;
-      const h = (S.locHist?.[pid] || []).filter((x) => x.t >= since && x.t <= e.t + 2000);
-      if (h.length < 2) continue;
-      let far = 0;
-      for (const x of h) far = Math.max(far, distM(h[0], x));
-      rows.push({ pid, far, span: (h[h.length - 1].t - h[0].t) / 1000 });
+      const h = (S.locHist?.[pid] || []).filter((x) => x.t >= since && x.t <= e.t + 2000), l = room.locs?.[pid];
+      if (!h.length && !fresh(l)) continue;
+      let far = 0; for (const x of h) far = Math.max(far, distM(h[0], x));
+      rows.push({ pid, far: h.length < 2 ? 999 : far, spot: h[h.length - 1] || l });
     }
-    rows.sort((a, b) => a.far - b.far);
-    S.lastSeen[k] = rows[0] ? { name: C.nameOf(rows[0].pid), far: Math.round(rows[0].far) } : { none: true };
+    rows.sort((x, y) => x.far - y.far);
+    S.lastSeen[k] = rows[0] ? { name: C.nameOf(rows[0].pid), spot: { lat: rows[0].spot.lat, lng: rows[0].spot.lng } } : { none: true };
   }
   const r = S.lastSeen[k];
-  return `<div class="card" style="border-color:var(--gold);text-align:center;gap:6px"><p class="label gold">LAST SEEN</p>
-    ${r.none ? '<p class="soft">Not enough GPS data yet. Nobody to report.</p>'
-      : `<p class="big" style="font-size:26px">${C.esc(r.name.toUpperCase())}</p><p class="soft" style="margin:0">barely moved in the last minute (only about ${r.far} m). They're probably hiding still.</p>`}
-    <p class="label"><span data-clock="until:${e.until}"></span></p></div>`;
+  if (r.none) return `<div class="card" style="border-color:var(--gold);text-align:center"><p class="label gold">LAST SEEN</p><p class="soft">Nobody has a GPS signal right now.</p></div>`;
+  return `<div class="card" style="border-color:var(--gold);text-align:center;gap:${mini ? 4 : 10}px;align-items:center"><p class="label gold">LAST SEEN · <span data-clock="until:${e.until}"></span></p>
+    <p class="big" style="font-size:${mini ? 22 : 34}px;margin:0">${C.esc(r.name.toUpperCase())}</p>
+    <svg data-ls="${C.esc(k)}" width="${mini ? 70 : 150}" height="${mini ? 70 : 150}" viewBox="0 0 100 100" role="img" aria-label="Arrow toward where they were" style="transition:transform .3s;transform:rotate(${lsTurn(r)}deg)"><path d="M50 6 L78 50 L60 46 L60 92 L40 92 L40 46 L22 50 Z" fill="#FFD23F" stroke="#000" stroke-width="4" stroke-linejoin="round"></path></svg>
+    <p class="big" style="font-size:${mini ? 20 : 30}px;margin:0;color:var(--mint)" data-ls-dist>--</p>
+    <p class="soft" style="margin:0" data-ls-tip></p>${mini ? '' : '<p class="soft" style="margin:0">Hasn\'t moved much in the last minute.</p><p class="label">TAP ANYWHERE TO SHRINK</p>'}</div>`;
+}
+const lsTurn = (r) => (C.S.loc && r.spot ? Math.round((bearingDeg(C.S.loc, r.spot) - (C.S.heading || 0)) / 45) * 45 : 0); // rough on purpose
+function updateLastSeen() {
+  const el = document.querySelector('[data-ls]'), S = C.S, r = el && S.lastSeen?.[el.dataset.ls];
+  if (!r?.spot) return;
+  const dist = document.querySelector('[data-ls-dist]'), tip = document.querySelector('[data-ls-tip]');
+  if (!S.loc) { dist.textContent = '--'; tip.textContent = 'Turn on your location to see which way.'; return; }
+  const b = bearingDeg(S.loc, r.spot);
+  const turn = `rotate(${lsTurn(r)}deg)`; if (el.style.transform !== turn) el.style.transform = turn;
+  dist.textContent = `ABOUT ${Math.max(5, Math.round(distM(S.loc, r.spot) / 5) * 5)} M`;
+  tip.textContent = `${dirName(b)} of you${S.heading == null ? ' (up = north)' : ''}`.replace(/^./, (c) => c.toUpperCase());
 }
 
 export function effectModal(st) {
@@ -312,6 +325,7 @@ export function effectModal(st) {
     }
     if (e.type === 'sight' && e.by === me) { const pts = dots(isSeeker); return { key: 'sight' + k + pts.sig, min: k, html: radarHtml('SEEKER SIGHT', pts, 'var(--coral)', e.until, true) }; }
     if (e.type === 'exposed' && st.role === 'seeker') { const pts = dots((s2, pid) => pid === e.by); return { key: 'exp' + k + pts.sig, min: k, html: radarHtml('A HIDER GOT EXPOSED', pts, 'var(--mint)', e.until, true) }; }
+    if (e.type === 'lastseen' && e.by === me) return { key: 'lastseen' + k, min: k, html: lastSeenHtml(k, e) };
     if (e.type === 'compass' && e.by === me && !(S.hideCompass && S.hideCompass > e.t)) return { key: 'compass' + k, html: compassHtml(e) };
   }
   const g = gasInfo();
@@ -395,7 +409,7 @@ async function openClonePlacer(key) {
     <button class="btn cyan" data-cl="drop">DROP CLONE</button>
     <button class="link" data-cl="back">Back to the game</button></div>`;
   let Lf = null, map = null, marker = null;
-  try { const ZE = await import('./zone-edit.js?v=48'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
+  try { const ZE = await import('./zone-edit.js?v=49'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
   const me = S.loc ? [S.loc.lat, S.loc.lng] : null;
   if (Lf && document.getElementById('cl-map')) {
     const host = document.getElementById('cl-map'); host.innerHTML = '';
@@ -472,6 +486,7 @@ function compassHtml(e) {
 }
 
 export function updateCompass() {
+  updateLastSeen();
   const el = document.querySelector('[data-compass]');
   if (!el) return;
   const S = C.S, n = nearest(isFreeHider), heading = S.heading;
@@ -524,6 +539,8 @@ export async function startHeading() {
 export function wakeHeading() { if (!headingOn && motionOK()) startHeading(); }
 export const camOK = () => store('mh-cam') === '1';
 export const setCam = (ok) => store('mh-cam', ok ? '1' : '0');
+export const micOK = () => store('mh-mic') === '1';
+export const setMic = (ok) => store('mh-mic', ok ? '1' : '0');
 // the sound test counts for the night (12 h), then you do it again
 export const soundOK = () => Date.now() - +(store('mh-sound') || 0) < 12 * 3600000;
 export const setSound = (ok) => store('mh-sound', ok ? String(Date.now()) : '0');
@@ -624,6 +641,7 @@ export async function savePhoto(kind, photo, extra = {}) {
 // Screens that belong to a round (face slide, game selfies, the spinner, the clone map).
 // They close by themselves when the round ends or you get caught, so they can't sit on top of what you need to see.
 let roundLayer = null;
+export const setRoundLayer = (f) => { roundLayer = f; };
 export function closeRoundLayer() { const f = roundLayer; roundLayer = null; if (f && !$layer().hidden) f(); }
 
 // step 1 of every game selfie: the face you have to make
@@ -739,7 +757,7 @@ export function showReel(role, perk) {
     if (ticks-- > 0) { reel.textContent = names[i++ % names.length]; C.beep(1, 400 + (i % 4) * 80); setTimeout(step, 70 + (16 - ticks) * 12); return; }
     reel.textContent = P.PERK[perk].name;
     L.querySelector('[data-result]').hidden = false; L.querySelector('[data-sel="ok"]').hidden = false;
-    // beta rooms only: don't like it? re-roll with a confession video
+    // don't like it? re-roll with a confession video
     if (C.beta?.()) setTimeout(() => { const el = L.querySelector('[data-again]'); if (el) { el.innerHTML = C.beta().rerollBtn(); el.hidden = false; } }, 350);
     C.beep(perk === 'nothing' || perk === 'snowed' || perk === 'exposed' ? 1 : 3, perk === 'snowed' || perk === 'exposed' ? 220 : 990);
   };
@@ -767,7 +785,7 @@ export async function perkAction(act, el) {
     }
     case 'perk-use': {
       const held = S.room.perks?.[S.pid]?.held;
-      if (held === 'compass') { S.compassRot = null; startHeading(); }
+      if (held === 'compass' || held === 'lastseen') { S.compassRot = null; startHeading(); }
       if (held === 'clone') { openClonePlacer(null); return true; }
       const r = await P.usePerk(db, code, S.pid);
       if (!r.ok) C.toast(r.reason); else if (r.note) C.toast(r.note);
