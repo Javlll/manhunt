@@ -1,9 +1,9 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=53';
-import { distM, bearingDeg, centroid, nearJail, inCampArea, zoneStatus, JOINVILLE } from './geo.js?v=53';
-import * as FX from './fx.js?v=53';
-import { nextFace } from './faces.js?v=53';
+import * as P from './perks.js?v=54';
+import { distM, bearingDeg, centroid, nearJail, inCampArea, zoneStatus, JOINVILLE } from './geo.js?v=54';
+import * as FX from './fx.js?v=54';
+import { nextFace } from './faces.js?v=54';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -300,7 +300,7 @@ export function effectModal(st) {
     if ((e.type === 'snowed' || e.type === 'campfreeze') && e.by === me && S.cheatUntil > now) return { key: 'cheat' + k, cls: 'red', onShow: () => FX.play('alarm'),
       html: `<div class="card redcard" style="text-align:center"><p class="label">MOVEMENT DETECTED</p><p class="big" style="font-size:44px">CHEATER!</p>
         <p class="soft">Your phone moved while you're frozen. STAY STILL.</p><p class="timer" data-clock="until:${e.until}">0:15</p></div>` };
-    if (e.type === 'campfreeze' && e.freed?.[me] && st.status === 'free' && !S.minimized?.[k]) return allFree(k, e);
+    if (e.type === 'campfreeze' && e.freed?.[me] && st.status === 'free' && (st.freeSince || 0) <= e.t + 1000 && !S.minimized?.[k]) return allFree(k, e);
     if (e.type === 'campfreeze' && e.shame && e.by !== me && !e.freed?.[me] && !S.dismissed?.['shame' + k]) return { key: 'shame' + k, cls: 'red', onShow: () => FX.play('alarm'),
       html: `<div class="card redcard" style="text-align:center"><p class="label">ALERT · ALERT · ALERT</p><div style="align-self:center">${C.av(e.by, 120)}</div>
         <p class="big" style="font-size:30px">${nm(e.by).toUpperCase()} IS BEING A LITTLE BITCH</p>
@@ -353,7 +353,7 @@ export function effectModal(st) {
   return null;
 }
 
-// a seeker got caught camping: everyone who was in jail gets the green dog screen
+// a seeker pressed NAH, I'M DOING MY OWN THING: everyone who was in jail gets the green dog screen
 function allFree(k, e) {
   const S = C.S, many = Object.keys(e.freed).length > 1, who = C.esc(C.nameOf(e.by));
   S.dogFor = S.dogFor || {};
@@ -423,7 +423,7 @@ async function openClonePlacer(key) {
     <button class="btn cyan" data-cl="drop">DROP CLONE</button>
     <button class="link" data-cl="back">Back to the game</button></div>`;
   let Lf = null, map = null, marker = null;
-  try { const ZE = await import('./zone-edit.js?v=53'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
+  try { const ZE = await import('./zone-edit.js?v=54'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
   const me = S.loc ? [S.loc.lat, S.loc.lng] : null;
   if (Lf && document.getElementById('cl-map')) {
     const host = document.getElementById('cl-map'); host.innerHTML = '';
@@ -852,7 +852,7 @@ export async function perkAction(act, el) {
       return true;
     }
     case 'camp-ok': S.campWarn = null; S.campSince = Date.now(); C.toast("Okay. The 1:30 starts over"); return true;
-    case 'camp-red': S.campWarn = null; S.campSince = null; await P.campingRelease(db, code, S.pid); return true;
+    case 'camp-red': S.campWarn = null; S.campSince = null; await P.campingRelease(db, code, S.pid, true); return true;
   }
   return false;
 }

@@ -1,8 +1,8 @@
 // Videos: Confession Cam -> re-roll the perk you're holding, or plead your way out of jail. Plus the highlight reel.
 // On in every room unless the host switches Videos off.
-import * as P from './perks.js?v=53';
-import * as FX from './fx.js?v=53';
-import { question, dare } from './confess.js?v=53';
+import * as P from './perks.js?v=54';
+import * as FX from './fx.js?v=54';
+import { question, dare } from './confess.js?v=54';
 
 let C; // { S, esc, nameOf, now, render, toast, beep, phase, isHost, showReel, faceDetector, micResult }
 // full quality (1080p) turns on once video storage is set up for the project: rooms/SETTINGS/hdVideo = true.
