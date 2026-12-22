@@ -1,8 +1,8 @@
 // BETA ONLY. Loaded when a room was made with the ?beta=1 link (or for the ?reel=CODE page).
 // The party game never loads this file. Confession Cam -> re-roll a perk, or plead your way out of jail.
-import * as P from './perks.js?v=47';
-import * as FX from './fx.js?v=47';
-import { question, dare } from './confess.js?v=47';
+import * as P from './perks.js?v=48';
+import * as FX from './fx.js?v=48';
+import { question, dare } from './confess.js?v=48';
 
 let C; // { S, esc, nameOf, now, render, toast, beep, phase, isHost, showReel, faceDetector }
 // full quality (1080p) turns on once video storage is set up for the project: rooms/SETTINGS/hdVideo = true.
@@ -201,7 +201,12 @@ export async function flush() {
       pct = 0;
       if (c.meta.hd) {
         const path = `clips/${c.code}/${c.id}.${c.meta.mime.includes('webm') ? 'webm' : 'mp4'}`;
-        await C.S.db.files.put(path, c.blob, (n) => { pct = n; const el = document.querySelector('[data-clip-pct]'); if (el) el.textContent = ` · ${n}%`; });
+        try {
+          await C.S.db.files.put(path, c.blob, (n) => { pct = n; const el = document.querySelector('[data-clip-pct]'); if (el) el.textContent = ` · ${n}%`; });
+        } catch (e) {
+          // videos can't be replaced once saved. If signal dropped right after it finished, it's already up there, so carry on
+          try { await C.S.db.files.url(path); } catch (x) { throw e; }
+        }
         await C.S.db.set(`${base}/meta/${c.id}`, { ...c.meta, path });
       } else {
         const s = await b64(c.blob), n = Math.ceil(s.length / PIECE);

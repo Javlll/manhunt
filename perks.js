@@ -1,7 +1,7 @@
 // Perk wheels, recruiting and the camping check. Same db API as engine.js.
-import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=47';
-import { distM } from './geo.js?v=47';
-export { catchCut } from './engine.js?v=47';
+import { effectivePhase, log, bump, checkRoundEnd } from './engine.js?v=48';
+import { distM } from './geo.js?v=48';
+export { catchCut } from './engine.js?v=48';
 
 const R = (code) => `rooms/${code}`;
 const SPIN_COOLDOWN = 120000;
