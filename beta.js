@@ -1,8 +1,8 @@
 // Videos: Confession Cam -> re-roll the perk you're holding, or plead your way out of jail. Plus the highlight reel.
 // On in every room unless the host switches Videos off.
-import * as P from './perks.js?v=51';
-import * as FX from './fx.js?v=51';
-import { question, dare } from './confess.js?v=51';
+import * as P from './perks.js?v=52';
+import * as FX from './fx.js?v=52';
+import { question, dare } from './confess.js?v=52';
 
 let C; // { S, esc, nameOf, now, render, toast, beep, phase, isHost, showReel, faceDetector, micResult }
 // full quality (1080p) turns on once video storage is set up for the project: rooms/SETTINGS/hdVideo = true.
@@ -101,7 +101,8 @@ function confess({ role, kind, title, onDone }) {
   const opt = { question: question(role), dare: null };
   const rk = `${S.code}/${round}/${kind}`; if (C.demo) redone.delete(rk);
   let type = 'question', stream = null, rec = null, tick = null, url = null, dead = false;
-  const stopCam = () => { clearInterval(tick); stream?.getTracks().forEach((t) => t.stop()); stream = null; };
+  let sound = false, micErr = '';
+  const stopCam = () => { clearInterval(tick); FX.closeMedia(stream); stream = null; };
   const close = () => { dead = true; idle = null; open = null; stopCam(); if (url) URL.revokeObjectURL(url); L.onclick = null; L.hidden = true; L.innerHTML = ''; L.classList.remove('ringlight'); C.render(); };
   open = close;
   const head = `<p class="label gold">CONFESSION CAM</p>`;
@@ -125,10 +126,10 @@ function confess({ role, kind, title, onDone }) {
     if (typeof MediaRecorder === 'undefined') { msg.textContent = "THIS PHONE CAN'T RECORD VIDEO IN THE BROWSER. UPDATE IT FIRST"; return; }
     FX.stopSound();
     const size = hd ? { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 } } : { width: { ideal: 854 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } };
-    let err = null; stream = null;
+    let err = null; stream = null; micErr = '';
     // best first, then simpler, then with no sound, so one blocked thing doesn't kill the whole video
     for (const want of [{ video: { facingMode: 'user', ...size }, audio: true }, { video: { facingMode: 'user' }, audio: true }, { video: { facingMode: 'user' }, audio: false }]) {
-      try { stream = await navigator.mediaDevices.getUserMedia(want); break; } catch (e) { err = e; }
+      try { stream = await FX.openMedia(want); break; } catch (e) { err = e; if (want.audio) micErr = e?.name || 'UNKNOWN'; }
     }
     if (dead) { stopCam(); return; }
     if (!stream) {
@@ -136,10 +137,10 @@ function confess({ role, kind, title, onDone }) {
         : ['NotReadableError', 'AbortError'].includes(err?.name) ? 'ANOTHER APP IS USING YOUR CAMERA. CLOSE IT (OR HANG UP) AND TRY AGAIN' : `CAMERA PROBLEM (${err?.name || 'UNKNOWN'}). TRY AGAIN`;
       b.disabled = false; b.textContent = 'TRY AGAIN'; b.dataset.cc = 'cam'; return;
     }
-    const sound = stream.getAudioTracks().length > 0;
+    sound = stream.getAudioTracks().length > 0;
     C.micResult(sound);
     v.muted = true; v.srcObject = stream; v.play().catch(() => {}); b.disabled = false;
-    msg.textContent = sound ? 'FACE IN THE SHOT, THEN HIT RECORD' : 'YOUR MIC IS BLOCKED, SO THIS ONE HAS NO SOUND. YOU CAN STILL RECORD';
+    msg.textContent = sound ? 'FACE IN THE SHOT, THEN HIT RECORD' : `THE MIC DIDN'T START (${micErr.toUpperCase()}). YOU CAN STILL RECORD, JUST NO SOUND`;
   }
   function record() {
     const v = L.querySelector('video'), msg = L.querySelector('[data-cc-msg]'), b = L.querySelector('[data-cc="rec"]');
@@ -176,7 +177,7 @@ function confess({ role, kind, title, onDone }) {
     L.classList.remove('ringlight');
     L.innerHTML = `<div class="card" style="text-align:center">${head}<p class="facebar">${esc(opt[type])}</p>
       <video playsinline muted autoplay loop class="cc-video" src="${url}"></video>
-      ${noFace ? '<p class="soft" style="color:var(--gold)">We didn\'t see your face in that one.</p>' : '<p class="muted">Muted here so you don\'t give yourself away.</p>'}
+      ${noFace ? '<p class="soft" style="color:var(--gold)">We didn\'t see your face in that one.</p>' : `<p class="muted">${sound ? "Sound recorded. It's only muted here so you don't give yourself away." : "No sound on this one. The mic didn't start."}</p>`}
       ${redone.has(rk) ? '<p class="soft" style="margin:0">That was your one redo. This one counts.</p><button class="btn mint" data-cc="use">USE IT</button>'
     : '<div class="grid2"><button class="btn ghost" data-cc="again">REDO ONCE</button><button class="btn mint" data-cc="use">USE IT</button></div>'}</div>`;
     review.done = async () => {

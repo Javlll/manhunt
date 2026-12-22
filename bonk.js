@@ -1,6 +1,6 @@
 // "Bonk a Friend": something to do while seekers wait for everyone to hide.
 // The hiders' faces pop out of the trees. Bonk them. Don't bonk the cat. Closes by itself when seeking starts.
-import { catSvg } from './fx.js?v=51';
+import { catSvg } from './fx.js?v=52';
 const YELLS = ['BONK!', 'OW!', 'MY HAIR!', 'BRO!', 'RUDE!', 'NOT THE FACE!', 'WHY ME', 'I\'M TELLING', 'STOPPP', 'OKAY OW'];
 const RANKS = [[0, 'Were you even trying?'], [8, 'Your grandma bonks harder'], [16, 'Okay, not bad'], [26, 'Somebody has anger issues'], [38, 'Professional bonker'], [52, 'Please seek help']];
 const GAME_S = 30;

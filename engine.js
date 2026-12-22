@@ -1,7 +1,7 @@
 // Manhunt Live game engine. Every rule lives here, written against the small db API
 // in db.js, so phones and the simulation run exactly the same code.
 
-import { nearJail, JOINVILLE } from './geo.js?v=51';
+import { nearJail, JOINVILLE } from './geo.js?v=52';
 
 export const ROSTER = ['Javi', 'Jeran', 'Michelle', 'Alisson', 'Tall Brian', 'Short Brian',
   'Esiake', 'Miles', 'Massion', 'Tami', 'Stacey'];
@@ -281,7 +281,7 @@ export function missingFor(room, pid, now) {
   if (!r.cam) out.push('camera');
   if (!r.motion) out.push('compass');
   if (!r.sound) out.push('sound');
-  if (videosOn(room) && !r.mic) out.push('microphone');
+  if (videosOn(room) && !r.mic && !r.noMic) out.push('microphone'); // tried and failed = videos with no sound, never a stuck game
   return out;
 }
 export function notReady(room, now) {

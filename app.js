@@ -1,14 +1,14 @@
-import { firebaseDB, memoryDB } from './db.js?v=51';
-import * as E from './engine.js?v=51';
-import { JOINVILLE, zoneStatus, nearJail, distM, bearingDeg } from './geo.js?v=51';
-import { FACES } from './faces.js?v=51';
-import * as P from './perks.js?v=51';
-import * as PU from './perks-ui.js?v=51';
-import * as FX from './fx.js?v=51';
-import { openZoneEditor, savedZone } from './zone-edit.js?v=51';
-import * as CH from './chat.js?v=51';
-import { startUpdater, VERSION } from './update.js?v=51';
-import { firebaseConfig } from './firebase-config.js?v=51';
+import { firebaseDB, memoryDB } from './db.js?v=52';
+import * as E from './engine.js?v=52';
+import { JOINVILLE, zoneStatus, nearJail, distM, bearingDeg } from './geo.js?v=52';
+import { FACES } from './faces.js?v=52';
+import * as P from './perks.js?v=52';
+import * as PU from './perks-ui.js?v=52';
+import * as FX from './fx.js?v=52';
+import { openZoneEditor, savedZone } from './zone-edit.js?v=52';
+import * as CH from './chat.js?v=52';
+import { startUpdater, VERSION } from './update.js?v=52';
+import { firebaseConfig } from './firebase-config.js?v=52';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -60,7 +60,7 @@ const BETA = params.has('beta'), SAVE = BETA ? 'mh-beta' : 'mh';
 function loadBeta() {
   if (S.B || S.betaLoading || !E.videosOn(S.room)) return;
   S.betaLoading = true;
-  return import('./beta.js?v=51').then((m) => {
+  return import('./beta.js?v=52').then((m) => {
     m.initBeta({ demo: DEMO, S, esc, nameOf, now, render, toast, beep, phase, isHost, showReel: PU.showReel, faceDetector: PU.faceDetector, micResult: (ok) => { PU.setCam(true); PU.setMic(ok); } });
     S.B = m; render();
   }).catch(() => {}).finally(() => { S.betaLoading = false; });
@@ -69,12 +69,12 @@ const betaOn = () => (E.videosOn(S.room) ? S.B : null);
 
 async function init() {
   if (params.has('spin')) {
-    const m = await import('./spinlab.js?v=51');
+    const m = await import('./spinlab.js?v=52');
     m.runSpinLab({ esc });
     return;
   }
   if (params.has('story')) {
-    const m = await import('./story.js?v=51');
+    const m = await import('./story.js?v=52');
     m.runStory({ esc, ROSTER: E.ROSTER, shrinkUrl, toast: (t) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); } });
     return;
   }
@@ -87,7 +87,7 @@ async function init() {
     if (DEMO) { localStorage.setItem('mh-demo-uid', S.uid); await setupDemo(); }
     if (params.get('album')) { render(); setInterval(loop, 500); return openAlbum(params.get('album').toUpperCase()); }
     if (params.get('reel')) {
-      const code = params.get('reel').toUpperCase(), m = await import('./beta.js?v=51');
+      const code = params.get('reel').toUpperCase(), m = await import('./beta.js?v=52');
       const rd = await S.db.get(`rooms/${code}/round`).catch(() => null);
       render();
       return m.openReel(S.db, code, () => { location.href = location.pathname; }, !!rd && ['hide', 'seek'].includes(E.effectivePhase(rd, now())) && now() < (rd.endsAt || 0) + 120000);
@@ -274,15 +274,15 @@ function myMissing() {
   if (!PU.camOK()) out.push('camera');
   if (!PU.motionOK()) out.push('compass');
   if (!PU.soundOK()) out.push('sound');
-  if (E.videosOn(S.room) && !PU.micOK()) out.push('microphone');
+  if (E.videosOn(S.room) && !PU.micOK() && !PU.micFailed()) out.push('microphone');
   return out;
 }
 function reportReady() {
   if (DEMO || !S.room || !me()?.approved) return;
   // got a location before joining? send it now instead of waiting for the next GPS update
   if (S.loc && Date.now() - S.locT < 60000 && !((S.room.locs?.[S.pid]?.t || 0) >= S.loc.t) && Date.now() - (S.lastSent || 0) > 3000) sendLoc();
-  const mine = { cam: PU.camOK(), motion: PU.motionOK(), sound: PU.soundOK(), mic: PU.micOK() }, cur = S.room.ready?.[S.pid];
-  if (cur && !!cur.cam === mine.cam && !!cur.motion === mine.motion && !!cur.sound === mine.sound && !!cur.mic === mine.mic) return;
+  const mine = { cam: PU.camOK(), motion: PU.motionOK(), sound: PU.soundOK(), mic: PU.micOK(), noMic: PU.micFailed() }, cur = S.room.ready?.[S.pid];
+  if (cur && !!cur.cam === mine.cam && !!cur.motion === mine.motion && !!cur.sound === mine.sound && !!cur.mic === mine.mic && !!cur.noMic === mine.noMic) return;
   if (Date.now() - (S.readyT || 0) < 2000) return;
   S.readyT = Date.now();
   S.db.set(`rooms/${S.code}/ready/${S.pid}`, { ...mine, t: now() }).catch(() => {});
@@ -293,9 +293,9 @@ async function allowAll() {
   await motion;
   const wantMic = E.videosOn(S.room);
   if (!PU.camOK() || (wantMic && !PU.micOK())) {
-    const ask = async (audio) => { const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio }); st.getTracks().forEach((t) => t.stop()); };
+    const ask = async (audio) => FX.closeMedia(await FX.openMedia({ video: { facingMode: 'user' }, audio }));
     try { await ask(wantMic); PU.setCam(true); if (wantMic) PU.setMic(true); }
-    catch (e) { PU.setMic(false); try { await ask(false); PU.setCam(true); } catch (x) { PU.setCam(false); } }
+    catch (e) { try { await ask(false); PU.setCam(true); if (wantMic) { PU.setMic(false); toast("The mic didn't start. You can still play, your videos just won't have sound"); } } catch (x) { PU.setCam(false); } }
   }
   S.askedAll = true; S.readyT = 0; reportReady(); render();
 }
@@ -402,7 +402,7 @@ const needKeys = () => Object.keys(NEEDS).filter((k) => k !== 'microphone' || E.
 const FIX = {
   location: 'Location is blocked. iPhone: Settings > Privacy & Security > Location Services > Safari Websites > While Using. Then close and reopen the app.',
   camera: 'Camera is blocked. iPhone: Settings > Apps > Safari > Camera > Allow. Then close and reopen the app.',
-  microphone: 'Microphone is blocked. iPhone: Settings > Apps > Safari > Microphone > Allow. Then close and reopen the app.',
+  microphone: 'Tap ALLOW EVERYTHING again, then tap Allow for the microphone.',
   compass: 'Motion is blocked. Close the app fully, reopen it, tap ALLOW EVERYTHING, then tap Allow.',
 };
 function locationCard() {
@@ -414,7 +414,7 @@ function locationCard() {
   const stuck = perms.filter((k) => (k === 'location' ? S.locErr === 'blocked' : S.askedAll));
   return `<div class="card" style="border-color:var(--gold)"><p class="label gold">GET YOUR PHONE READY</p>
     <p class="soft">The round can't start until every phone has all ${needKeys().length}. ${perms.length ? 'Tap the button, then tap <b>Allow</b> each time.' : 'Just the sound test left, right above this.'}</p>
-    <div class="list">${needKeys().map((k) => `<div class="row between"><b>${NEEDS[k]}</b><span class="label ${miss.includes(k) ? (k === 'location' && finding ? 'gold' : 'coral') : 'mint'}">${miss.includes(k) ? (k === 'location' && finding ? 'FINDING YOU...' : 'NOT YET') : 'READY'}</span></div>`).join('')}</div>
+    <div class="list">${needKeys().map((k) => `<div class="row between"><b>${NEEDS[k]}</b><span class="label ${miss.includes(k) ? (k === 'location' && finding ? 'gold' : 'coral') : k === 'microphone' && PU.micFailed() ? 'gold' : 'mint'}">${miss.includes(k) ? (k === 'location' && finding ? 'FINDING YOU...' : 'NOT YET') : k === 'microphone' && PU.micFailed() ? 'NO SOUND' : 'READY'}</span></div>`).join('')}</div>
     ${stuck.map((k) => `<p class="muted" style="color:var(--coral)">${esc(FIX[k])}</p>`).join('')}
     ${!perms.length || (finding && perms.length === 1) ? '' : '<button class="btn cyan" data-act="allow-all">ALLOW EVERYTHING</button>'}</div>`;
 }
@@ -1012,7 +1012,7 @@ document.addEventListener('click', async (ev) => {
       case 'tut-close': S.seen.tut = 1; S.tut = 0; saveSeen(); renderModal(true); break;
       case 'toast-x': S.toast = ''; render(); break;
       case 'bonk': {
-        const m = await import('./bonk.js?v=51'), st = S.room.state || {}, cols = ['#FF6B6B', '#5EE6A8', '#4CC9F0', '#FFD23F'];
+        const m = await import('./bonk.js?v=52'), st = S.room.state || {}, cols = ['#FF6B6B', '#5EE6A8', '#4CC9F0', '#FFD23F'];
         if (phase() !== 'hide') break;
         const pids = Object.keys(S.room.players || {}).filter((p) => p !== S.pid && S.room.players[p].approved), hid = pids.filter((p) => st[p]?.role === 'hider');
         const faces = (hid.length ? hid : pids).map((p, i) => ({ name: nameOf(p), img: S.room.avatars?.[p] || null, color: cols[i % 4] }));

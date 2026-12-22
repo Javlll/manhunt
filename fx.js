@@ -1,12 +1,26 @@
 // Sounds, pixel cats, the "tribute caught" animation and the live gas map.
-import { centroid } from './geo.js?v=51';
+import { centroid } from './geo.js?v=52';
 
 // ---------- sound: real <audio> plays even when Web Audio is muted ----------
 const SR = 22050;
 const urls = {};
 const A = typeof Audio !== 'undefined' ? new Audio() : null;
 if (A) { A.setAttribute('playsinline', ''); A.preload = 'auto'; }
-try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+// 'playback' = loud, even with the silent switch on. But iPhones refuse to turn the mic on in that mode,
+// so the mic gets 'play-and-record' while it's open, and we go back to 'playback' only after it's closed (switching earlier kills the mic).
+function audioMode(m) { try { if (navigator.audioSession) navigator.audioSession.type = m; } catch (e) {} }
+audioMode('playback');
+export async function openMedia(want) {
+  const gum = () => navigator.mediaDevices.getUserMedia(want);
+  if (!want.audio) return gum();
+  let err;
+  for (const m of ['play-and-record', 'auto']) {
+    audioMode(m);
+    try { return await gum(); } catch (e) { err = e; if (e?.name === 'NotAllowedError' && !/audio ?session|capture ?device/i.test(e.message || '')) break; }
+  }
+  audioMode('playback'); throw err;
+}
+export function closeMedia(stream) { stream?.getTracks().forEach((t) => t.stop()); audioMode('playback'); }
 
 function wavUrl(samples) {
   const n = samples.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
