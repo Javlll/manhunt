@@ -1,5 +1,5 @@
 // Sounds, pixel cats, the "tribute caught" animation and the live gas map.
-import { centroid } from './geo.js?v=52';
+import { centroid } from './geo.js?v=53';
 
 // ---------- sound: real <audio> plays even when Web Audio is muted ----------
 const SR = 22050;
@@ -74,6 +74,7 @@ const SOUNDS = {
     return out;
   },
   gaswarn: () => { const out = new Float32Array(SR * 0.7); tone(out, 0, 0.2, 740, 0.22, 'sine'); tone(out, 0.24, 0.4, 988, 0.22, 'sine'); return out; },
+  free: () => { const out = new Float32Array(SR * 1.9); [523, 659, 784, 1046].forEach((f, k) => tone(out, k * 0.16, 0.15, f, 0.55)); [784, 1046].forEach((f, k) => tone(out, 0.75 + k * 0.18, k ? 0.8 : 0.16, f, 0.6)); return out; },
   ding: () => { const out = new Float32Array(SR * 0.9); tone(out, 0, 0.18, 988, 0.5); tone(out, 0.2, 0.18, 1319, 0.5); tone(out, 0.4, 0.4, 1568, 0.5); return out; },
 };
 function url(kind) { return urls[kind] || (urls[kind] = wavUrl(SOUNDS[kind]())); }
@@ -88,7 +89,7 @@ let quiet = () => false;
 export function setQuiet(fn) { quiet = fn; }
 export function play(kind) {
   // Jingle Bells, the caught cannon and the reveal alarm always play; everything else stays quiet for hiders
-  if (!A || (!['jingle', 'cannon', 'reveal', 'gaswarn'].includes(kind) && quiet())) return;
+  if (!A || (!['jingle', 'cannon', 'reveal', 'gaswarn', 'free'].includes(kind) && quiet())) return;
   try { A.pause(); A.src = url(kind); A.currentTime = 0; A.volume = 1; A.play().catch(() => {}); } catch (e) {}
 }
 
@@ -128,6 +129,66 @@ export function catSvg(i, size = 180) {
   const px = [];
   CAT.forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== '.') px.push(`<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${c.pal[ch]}"></rect>`); }));
   return `<svg viewBox="0 0 20 16" width="${size}" height="${size * 0.8}" shape-rendering="crispEdges" role="img" aria-label="Pixel art fat cat named ${c.name}">${px.join('')}</svg>`;
+}
+
+// ---------- three pixel-art dogs for the "you're all free" screen, they take turns ----------
+export const DOGS = [
+  { name: 'SIR BARKS', pal: { o: '#2B1606', b: '#C98A4B', s: '#7A4A21', l: '#FFF1DC', e: '#1B1B1B', w: '#FFFFFF', n: '#1B1B1B', t: '#FF6F91', c: '#D7263D', g: '#FFD23F', x: '#1B1B1B' }, art: [
+    '.....oooooooooo.....',
+    '...oobbbbbbbbbboo...',
+    '..osobbbbbbbbbboso..',
+    '.ossobbbbbbbbbbosso.',
+    '.ossobeebbbbeebosso.',
+    '.ossobewbbbbwebosso.',
+    '.ossobbllllllbbosso.',
+    '.ossobllnnnnllbosso.',
+    '.osooblloooollbooso.',
+    '..oo.oblottolbo.oo..',
+    '...ooooclttlcoooo...',
+    '..obbbcccggcccbbbo..',
+    '.obbbbllggggllbbbbo.',
+    '.obbbbllllllllbbbbo.',
+    '.obbobllllllllbobbo.',
+    '.oooooooooooooooooo.',
+  ] },
+  { name: 'LONG JOHN', pal: { o: '#1C0F08', b: '#8A4B22', s: '#4E2811', l: '#D99A5B', e: '#0B0B12', w: '#FFFFFF', n: '#0B0B12', t: '#FF6F91', c: '#4CC9F0' }, art: [
+    '......................oooo..',
+    '.o...................obbbbo.',
+    'obo.................osbbewbo',
+    'obo.................osbbbbbn',
+    'obo.................ossbblll',
+    '.oboooooooooooooooooossbloot',
+    '.obbbbbbbbbbbbbbbbbbbbsblot.',
+    '.obbbbbbbbbbbbbbbbbbbccco...',
+    '.obbbbbbbbbbbbbbbbbbbbbbo...',
+    '.obllllllllllllllllllllbo...',
+    '..oooooooooooooooooooooo....',
+    '..obo.obo........obo.obo....',
+    '..ooo.ooo........ooo.ooo....',
+  ] },
+  { name: 'MEATBALL', pal: { o: '#241A12', b: '#E8C48E', s: '#4A3728', l: '#FFF1DC', e: '#0B0B12', w: '#FFFFFF', n: '#0B0B12', t: '#FF6F91' }, art: [
+    '..oooo........oooo..',
+    '.ossssoooooooosssso.',
+    '.osssbbbbbbbbbbssso.',
+    '.ossbbbsbbbbsbbbsso.',
+    '.oobwwwwbbbbwweeboo.',
+    '..oeewwwwsswwweewo..',
+    '..oeewwwwbbwwwwwwo..',
+    '..obwwwwsnnswwwwbo..',
+    '..obbsssnnnnsssbbo..',
+    '..obbssssssssssbbo..',
+    '..obbbsoooooosbbbo..',
+    '...obbbsottosbbbo...',
+    '..oobbbbttttbbbboo..',
+    '.obbbbllttttllbbbbo.',
+    '.obbobllllllllbobbo.',
+    '.oooooooooooooooooo.',
+  ] },
+];
+export function dogSvg(i, size = 190) {
+  const d = DOGS[i % DOGS.length], w = d.art[0].length, h = d.art.length, px = [];
+  d.art.forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== '.') px.push(`<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${d.pal[ch]}"></rect>`); }));
+  return `<svg viewBox="0 0 ${w} ${h}" width="${Math.round((size * w) / 20)}" height="${Math.round((size * h) / 20)}" style="max-width:100%" shape-rendering="crispEdges" role="img" aria-label="Pixel art dog named ${d.name}">${px.join('')}</svg>`;
 }
 
 // ---------- "tribute caught": cannon, night sky, face projected into the sky ----------

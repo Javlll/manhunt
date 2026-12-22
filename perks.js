@@ -1,7 +1,7 @@
 // Perk wheels, recruiting and the camping check. Same db API as engine.js.
-import { effectivePhase, log, bump, checkRoundEnd, videosOn } from './engine.js?v=52';
-import { distM } from './geo.js?v=52';
-export { catchCut } from './engine.js?v=52';
+import { effectivePhase, log, bump, checkRoundEnd, videosOn } from './engine.js?v=53';
+import { distM } from './geo.js?v=53';
+export { catchCut } from './engine.js?v=53';
 
 const R = (code) => `rooms/${code}`;
 const SPIN_COOLDOWN = 120000;
@@ -318,13 +318,14 @@ export async function campingRelease(db, code, seekerPid) {
   const room = await db.get(R(code));
   if (effectivePhase(room?.round, now) !== 'seek') return 0;
   let n = 0;
+  const freed = {}; // these phones get the green dog screen, everyone else gets the red one
   for (const [p, st] of Object.entries(room.state || {})) {
     if (st.status !== 'jail') continue;
     let did = false;
     await db.tx(`${R(code)}/state/${p}`, (s) => { did = !!(s && s.status === 'jail'); return did ? { ...s, status: 'free', freeSince: now, caughtAt: null, caughtBy: null } : undefined; });
-    if (did) n++;
+    if (did) { n++; freed[p] = 1; }
   }
-  await addEffect(db, code, { type: 'campfreeze', by: seekerPid, t: now, until: now + DUR.campfreeze, shame: true });
+  await addEffect(db, code, { type: 'campfreeze', by: seekerPid, t: now, until: now + DUR.campfreeze, shame: true, ...(n ? { freed } : {}) });
   const who = (await db.get(`${R(code)}/players/${seekerPid}/name`)) || seekerPid;
   await log(db, code, `${who} camped the jail and is being a little bitch. ${n} prisoner${n === 1 ? '' : 's'} free!`);
   return n;

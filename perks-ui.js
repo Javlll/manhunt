@@ -1,9 +1,9 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=52';
-import { distM, bearingDeg, centroid, nearJail, inCampArea, zoneStatus, JOINVILLE } from './geo.js?v=52';
-import * as FX from './fx.js?v=52';
-import { nextFace } from './faces.js?v=52';
+import * as P from './perks.js?v=53';
+import { distM, bearingDeg, centroid, nearJail, inCampArea, zoneStatus, JOINVILLE } from './geo.js?v=53';
+import * as FX from './fx.js?v=53';
+import { nextFace } from './faces.js?v=53';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -300,7 +300,8 @@ export function effectModal(st) {
     if ((e.type === 'snowed' || e.type === 'campfreeze') && e.by === me && S.cheatUntil > now) return { key: 'cheat' + k, cls: 'red', onShow: () => FX.play('alarm'),
       html: `<div class="card redcard" style="text-align:center"><p class="label">MOVEMENT DETECTED</p><p class="big" style="font-size:44px">CHEATER!</p>
         <p class="soft">Your phone moved while you're frozen. STAY STILL.</p><p class="timer" data-clock="until:${e.until}">0:15</p></div>` };
-    if (e.type === 'campfreeze' && e.shame && e.by !== me && !S.dismissed?.['shame' + k]) return { key: 'shame' + k, cls: 'red', onShow: () => FX.play('alarm'),
+    if (e.type === 'campfreeze' && e.freed?.[me] && st.status === 'free' && !S.minimized?.[k]) return allFree(k, e);
+    if (e.type === 'campfreeze' && e.shame && e.by !== me && !e.freed?.[me] && !S.dismissed?.['shame' + k]) return { key: 'shame' + k, cls: 'red', onShow: () => FX.play('alarm'),
       html: `<div class="card redcard" style="text-align:center"><p class="label">ALERT · ALERT · ALERT</p><div style="align-self:center">${C.av(e.by, 120)}</div>
         <p class="big" style="font-size:30px">${nm(e.by).toUpperCase()} IS BEING A LITTLE BITCH</p>
         <p class="soft">They camped the jail and refused to leave. Everyone in jail is free. They're frozen for 20 seconds.</p>
@@ -352,6 +353,19 @@ export function effectModal(st) {
   return null;
 }
 
+// a seeker got caught camping: everyone who was in jail gets the green dog screen
+function allFree(k, e) {
+  const S = C.S, many = Object.keys(e.freed).length > 1, who = C.esc(C.nameOf(e.by));
+  S.dogFor = S.dogFor || {};
+  if (S.dogFor[k] == null) { S.dogFor[k] = (S.seen.dogN || 0) % FX.DOGS.length; S.seen.dogN = (S.seen.dogN || 0) + 1; try { localStorage.setItem('mh-seen', JSON.stringify(S.seen)); } catch (x) {} }
+  const d = S.dogFor[k];
+  return { key: 'allfree' + k, cls: 'green', min: k, onShow: () => { FX.play('free'); if (navigator.vibrate) navigator.vibrate([200, 80, 200, 80, 500]); },
+    html: `<div class="card greencard" style="text-align:center"><p class="label">JAIL IS OPEN</p><p class="big" style="font-size:40px">${many ? "YOU'RE ALL FREE!" : "YOU'RE FREE!"}</p>
+      <div style="align-self:center">${FX.dogSvg(d, 190)}</div><p class="label">${FX.DOGS[d].name} SAYS RUN</p>
+      <p class="big" style="font-size:24px;margin:0">RUN AS FAST AS YOU CAN!</p>
+      <p class="soft">${who} is being a cheater and camping the jail, so ${many ? 'everyone goes free' : 'you go free'}. ${who} is frozen for:</p>
+      <p class="timer" style="font-size:36px" data-clock="until:${e.until}"></p><p class="label">TAP ANYWHERE TO SHRINK</p></div>` };
+}
 function revealed(k, e, title, sub, noClock) {
   const S = C.S;
   S.catFor = S.catFor || {};
@@ -409,7 +423,7 @@ async function openClonePlacer(key) {
     <button class="btn cyan" data-cl="drop">DROP CLONE</button>
     <button class="link" data-cl="back">Back to the game</button></div>`;
   let Lf = null, map = null, marker = null;
-  try { const ZE = await import('./zone-edit.js?v=52'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
+  try { const ZE = await import('./zone-edit.js?v=53'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
   const me = S.loc ? [S.loc.lat, S.loc.lng] : null;
   if (Lf && document.getElementById('cl-map')) {
     const host = document.getElementById('cl-map'); host.innerHTML = '';

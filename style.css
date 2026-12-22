@@ -105,6 +105,10 @@ body.touring #modal,body.touring #layer{padding-bottom:90px}
 #modal.red .redcard{background:#D7263D;border:none;box-shadow:none;color:#fff}
 #modal.red .redcard .label,#modal.red .redcard .soft{color:#fff}
 #modal.red .redcard .timer{color:#FFD23F}
+#modal.green{background:#0C7A3A}
+#modal.green .greencard{background:#0C7A3A;border:none;box-shadow:none;color:#fff}
+#modal.green .greencard .label,#modal.green .greencard .soft{color:#fff}
+#modal.green .greencard .timer{color:#FFD23F}
 /* gas map */
 .gasmap svg{display:block;border-radius:10px;background:#0B0918}
 .gas-safe{transform:scale(var(--gs));animation:gasin 45s linear both}
