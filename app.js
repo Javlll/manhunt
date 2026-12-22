@@ -1,14 +1,14 @@
-import { firebaseDB, memoryDB } from './db.js?v=54';
-import * as E from './engine.js?v=54';
-import { JOINVILLE, zoneStatus, nearJail, distM, bearingDeg } from './geo.js?v=54';
-import { FACES } from './faces.js?v=54';
-import * as P from './perks.js?v=54';
-import * as PU from './perks-ui.js?v=54';
-import * as FX from './fx.js?v=54';
-import { openZoneEditor, savedZone } from './zone-edit.js?v=54';
-import * as CH from './chat.js?v=54';
-import { startUpdater, VERSION } from './update.js?v=54';
-import { firebaseConfig } from './firebase-config.js?v=54';
+import { firebaseDB, memoryDB } from './db.js?v=55';
+import * as E from './engine.js?v=55';
+import { JOINVILLE, zoneStatus, nearJail, distM, bearingDeg } from './geo.js?v=55';
+import { FACES } from './faces.js?v=55';
+import * as P from './perks.js?v=55';
+import * as PU from './perks-ui.js?v=55';
+import * as FX from './fx.js?v=55';
+import { openZoneEditor, savedZone } from './zone-edit.js?v=55';
+import * as CH from './chat.js?v=55';
+import { startUpdater, VERSION } from './update.js?v=55';
+import { firebaseConfig } from './firebase-config.js?v=55';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -60,7 +60,7 @@ const BETA = params.has('beta'), SAVE = BETA ? 'mh-beta' : 'mh';
 function loadBeta() {
   if (S.B || S.betaLoading || !E.videosOn(S.room)) return;
   S.betaLoading = true;
-  return import('./beta.js?v=54').then((m) => {
+  return import('./beta.js?v=55').then((m) => {
     m.initBeta({ demo: DEMO, S, esc, nameOf, now, render, toast, beep, phase, isHost, showReel: PU.showReel, faceDetector: PU.faceDetector, micResult: (ok) => { PU.setCam(true); PU.setMic(ok); } });
     S.B = m; render();
   }).catch(() => {}).finally(() => { S.betaLoading = false; });
@@ -69,12 +69,12 @@ const betaOn = () => (E.videosOn(S.room) ? S.B : null);
 
 async function init() {
   if (params.has('spin')) {
-    const m = await import('./spinlab.js?v=54');
+    const m = await import('./spinlab.js?v=55');
     m.runSpinLab({ esc });
     return;
   }
   if (params.has('story')) {
-    const m = await import('./story.js?v=54');
+    const m = await import('./story.js?v=55');
     m.runStory({ esc, ROSTER: E.ROSTER, shrinkUrl, toast: (t) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); } });
     return;
   }
@@ -87,7 +87,7 @@ async function init() {
     if (DEMO) { localStorage.setItem('mh-demo-uid', S.uid); await setupDemo(); }
     if (params.get('album')) { render(); setInterval(loop, 500); return openAlbum(params.get('album').toUpperCase()); }
     if (params.get('reel')) {
-      const code = params.get('reel').toUpperCase(), m = await import('./beta.js?v=54');
+      const code = params.get('reel').toUpperCase(), m = await import('./beta.js?v=55');
       const rd = await S.db.get(`rooms/${code}/round`).catch(() => null);
       render();
       return m.openReel(S.db, code, () => { location.href = location.pathname; }, !!rd && ['hide', 'seek'].includes(E.effectivePhase(rd, now())) && now() < (rd.endsAt || 0) + 120000);
@@ -453,21 +453,25 @@ function hostPanel(approved, pending) {
   const hasPair = room.players?.javi?.approved && room.players?.michelle?.approved;
   const ready = approved.filter(([, p]) => p.playing).length;
   const s = room.settings || E.DEFAULTS;
-  const firstRound = !(room.round?.n);
+  const firstRound = !(room.round?.n), nSeek = E.seekersN(room), pairOn = !DEMO && S.pid === 'javi' && !!S.seen.pair, apartOn = !pairOn && S.seen.apart !== false;
   return `${pending.length ? `<div class="card"><p class="label gold">WANTS TO JOIN</p>${pending.map(([pid, p]) => `<div class="row between"><b>${nameRow(pid, 36)}</b><div class="row"><button class="btn mint sm" style="width:auto" data-act="approve" data-pid="${pid}">LET IN</button><button class="link danger" data-act="decline" data-pid="${pid}">No</button></div></div>`).join('')}</div>` : ''}
     <div class="card"><div class="row between"><h2>PLAYERS</h2><p class="label mint">${ready} PLAYING</p></div>
       <p class="muted">Tap a name to sit them out.</p>
-      <div class="grid2">${approved.map(([pid, p]) => `<button class="chip ${p.playing ? '' : 'off'}" data-act="toggle" data-pid="${pid}">${nameRow(pid)}<span class="dot ${teamDot(pid)}"></span></button>`).join('')}</div>
-      ${hasPair ? `<label class="toggle">Keep Javi &amp; Michelle apart<input type="checkbox" id="apart" ${S.seen.apart !== false ? 'checked' : ''}></label>` : ''}
+      <div class="grid2">${approved.map(([pid, p]) => `<button class="chip ${p.playing ? '' : 'off'}" data-act="toggle" data-pid="${pid}">${nameRow(pid)}${nSeek ? '' : `<span class="dot ${teamDot(pid)}"></span>`}</button>`).join('')}</div>
       <label class="toggle">Perks on (try round 1 without)<input type="checkbox" id="perks" ${s.perks ? 'checked' : ''}></label>
       <label class="toggle">Videos (re-rolls + jail spin)<input type="checkbox" id="videos" ${E.videosOn(room) ? 'checked' : ''}></label>
       <label class="toggle">Test mode (fast timers)<input type="checkbox" id="fast" ${s.fast ? 'checked' : ''}></label>
       ${s.fast ? `<p class="muted" style="margin:-4px 0 4px">Spins every 15 s, catches and rescues confirm in 10 s, camping check after 20 s, recruit lock 20 s, poke every 10 s. Turn off for the party.</p>` : ''}
-      <label class="toggle">New teams this round<input type="checkbox" id="reshuffle" ${firstRound ? 'checked disabled' : S.reshuffle ? 'checked' : ''}></label>
+      <label class="label" for="seekers">SEEKERS TO START WITH<select id="seekers" class="field" style="height:44px;font-size:15px">${[1, 2, 3, 4, 5].filter((v) => v === 2 || v === nSeek || (v === 1 ? ready <= 4 : v < ready)).map((v) => `<option ${nSeek === v ? 'selected' : ''} value="${v}">${v === 1 ? '1 seeker (small tests)' : v + ' seekers'}</option>`).join('')}<option ${nSeek === 0 ? 'selected' : ''} value="0">Half of everybody (two teams)</option></select></label>
+      ${nSeek ? '<p class="muted" style="margin:-4px 0 4px">New seekers every round, so everybody gets a turn.</p>' : `<label class="toggle">New teams this round<input type="checkbox" id="reshuffle" ${firstRound ? 'checked disabled' : S.reshuffle ? 'checked' : ''}></label>`}
       <div class="grid2"><label class="label" for="seekmin">SEEK TIME<select id="seekmin" class="field" style="height:44px;font-size:15px">${(s.fast ? [120, 300, 600, 900] : [600, 900, 1200]).map((v) => `<option ${s.seekSec === v ? 'selected' : ''} value="${v}">${secLabel(v)}</option>`).join('')}</select></label>
       <label class="label" for="hidemin">HIDE TIME<select id="hidemin" class="field" style="height:44px;font-size:15px">${(s.fast ? [15, 30, 60, 120] : [60, 120, 180]).map((v) => `<option ${s.hideSec === v ? 'selected' : ''} value="${v}">${secLabel(v)}</option>`).join('')}</select></label></div>
       <button class="btn ${waitingOn().length ? 'ghost' : ''}" data-act="start" ${ready < 2 ? 'disabled' : ''}>${waitingOn().length && ready >= 2 ? `WAITING ON ${waitingOn().length} PHONE${waitingOn().length > 1 ? 'S' : ''}` : `START ROUND ${(room.round?.n || 0) + 1}`}</button>
-      <button class="btn ghost sm" data-act="qr">SHOW QR FOR THE TV</button></div>`;
+      <button class="btn ghost sm" data-act="qr">SHOW QR FOR THE TV</button>
+      ${hasPair ? `<p class="label" style="margin-top:6px">ONLY THE HOST SEES THIS</p>
+      ${!DEMO && S.pid === 'javi' ? `<label class="toggle">Put me on Michelle's team<input type="checkbox" id="pair" ${pairOn ? 'checked' : ''}></label>` : ''}
+      <label class="toggle">Keep Javi &amp; Michelle apart<input type="checkbox" id="apart" ${apartOn ? 'checked' : ''} ${pairOn ? 'disabled' : ''}></label>
+      <p class="muted" style="margin:-4px 0 0">${pairOn ? 'You two are on the same team until you turn this off.' : apartOn ? (nSeek ? 'Apart means one of you two is a seeker every round.' : 'You two are always on different teams.') : 'Both off: totally random.'}</p>` : ''}</div>`;
 }
 
 function avatarHtml(pid, size = 28) {
@@ -532,20 +536,20 @@ async function openProfile() {
 
 function playerPanel(approved) {
   const room = S.room, s = room.settings || E.DEFAULTS;
-  const myTeam = room.teams?.[S.pid];
+  const nSeek = E.seekersN(room), myTeam = nSeek ? null : room.teams?.[S.pid];
   const playing = approved.filter(([, p]) => p.playing);
   const sitting = approved.filter(([, p]) => !p.playing);
   return `<div class="card">
       ${myTeam ? `<div class="role ${myTeam === 'red' ? 'seeker' : 'hider'}" style="padding:10px 14px"><div><p class="label" style="color:var(--bg)">YOUR TEAM</p><h1 style="font-size:24px">${E.TEAM_NAME[myTeam].toUpperCase()}</h1></div></div>` : ''}
       <div class="row between"><h2>WHO'S HERE</h2><p class="label mint">${playing.length} PLAYING</p></div>
-      <div class="grid2">${playing.map(([pid, p]) => `<div class="chip" style="cursor:default${pid === S.pid ? ';border-color:var(--gold)' : ''}">${nameRow(pid)}${pid === room.host ? '<span class="tag">HOST</span>' : `<span class="dot ${teamDot(pid)}"></span>`}</div>`).join('')}</div>
+      <div class="grid2">${playing.map(([pid, p]) => `<div class="chip" style="cursor:default${pid === S.pid ? ';border-color:var(--gold)' : ''}">${nameRow(pid)}${pid === room.host ? '<span class="tag">HOST</span>' : nSeek ? '' : `<span class="dot ${teamDot(pid)}"></span>`}</div>`).join('')}</div>
       ${sitting.length ? `<p class="muted">Sitting out: ${esc(sitting.map(([, p]) => p.name).join(', '))}</p>` : ''}
-      ${room.teams ? `<p class="muted"><span class="dot red" style="display:inline-block"></span> Candy Cane &nbsp; <span class="dot" style="display:inline-block"></span> Mistletoe</p>` : ''}
+      ${room.teams && !nSeek ? `<p class="muted"><span class="dot red" style="display:inline-block"></span> Candy Cane &nbsp; <span class="dot" style="display:inline-block"></span> Mistletoe</p>` : ''}
     </div>
     <div class="card flat"><p class="label cyan">NEXT ROUND</p>
       <div class="grid2"><div class="stat"><span class="label">HIDE</span><b style="font-size:22px">${secLabel(s.hideSec).toUpperCase()}</b></div>
       <div class="stat"><span class="label">SEEK</span><b style="font-size:22px">${secLabel(s.seekSec).toUpperCase()}</b></div></div>
-      <p class="soft">Perks: <b style="color:${s.perks ? 'var(--mint)' : 'var(--muted)'}">${s.perks ? 'ON' : 'OFF'}</b>. ${esc(nameOf(room.host))} starts the round. Everyone starts at the play structure.</p></div>`;
+      <p class="soft">Perks: <b style="color:${s.perks ? 'var(--mint)' : 'var(--muted)'}">${s.perks ? 'ON' : 'OFF'}</b>. ${nSeek ? `${nSeek} seekers to start, new ones every round. ` : ''}${esc(nameOf(room.host))} starts the round. Everyone starts at the play structure.</p></div>`;
 }
 
 function teamDot(pid) {
@@ -982,11 +986,9 @@ document.addEventListener('click', async (ev) => {
           break;
         }
         closeModal();
-        const apartEl = document.getElementById('apart');
-        if (apartEl) { S.seen.apart = apartEl.checked; saveSeen(); }
-        const keepApart = (apartEl ? apartEl.checked : S.seen.apart !== false) ? [['javi', 'michelle']] : [];
+        const jm = [['javi', 'michelle']], pair = S.pid === 'javi' && !!S.seen.pair, keepApart = !pair && S.seen.apart !== false ? jm : [];
         const reshuffle = document.getElementById('reshuffle')?.checked || false;
-        await E.startRound(db, code, { reshuffle, keepApart });
+        await E.startRound(db, code, { reshuffle, keepApart, pairUp: pair ? jm : [] });
         S.reshuffle = false;
         break;
       }
@@ -1012,7 +1014,7 @@ document.addEventListener('click', async (ev) => {
       case 'tut-close': S.seen.tut = 1; S.tut = 0; saveSeen(); renderModal(true); break;
       case 'toast-x': S.toast = ''; render(); break;
       case 'bonk': {
-        const m = await import('./bonk.js?v=54'), st = S.room.state || {}, cols = ['#FF6B6B', '#5EE6A8', '#4CC9F0', '#FFD23F'];
+        const m = await import('./bonk.js?v=55'), st = S.room.state || {}, cols = ['#FF6B6B', '#5EE6A8', '#4CC9F0', '#FFD23F'];
         if (phase() !== 'hide') break;
         const pids = Object.keys(S.room.players || {}).filter((p) => p !== S.pid && S.room.players[p].approved), hid = pids.filter((p) => st[p]?.role === 'hider');
         const faces = (hid.length ? hid : pids).map((p, i) => ({ name: nameOf(p), img: S.room.avatars?.[p] || null, color: cols[i % 4] }));
@@ -1088,7 +1090,9 @@ document.addEventListener('change', async (ev) => {
       else { await E.setSetting(db, code, 'hideSec', 120); await E.setSetting(db, code, 'seekSec', 900); }
     }
     if (id === 'reshuffle') S.reshuffle = ev.target.checked;
-    if (id === 'apart') { S.seen.apart = ev.target.checked; saveSeen(); }
+    if (id === 'seekers') await E.setSetting(db, code, 'seekers', +ev.target.value);
+    if (id === 'pair') { S.seen.pair = ev.target.checked; saveSeen(); render(); }
+    if (id === 'apart') { S.seen.apart = ev.target.checked; saveSeen(); render(); }
   } catch (e) { toast(e.message); }
 });
 
@@ -1290,7 +1294,7 @@ async function setupTour() {
     history.replaceState(null, '', `?tour=1&step=${i + 1}`);
     render(); bar();
   }
-const TOUR_CAP = {"Camping: the people in jail": "Only when a seeker taps NAH, I'M DOING MY OWN THING. 3 different dogs take turns. Tap ↻ to see the next one.", "Join screen": "Everyone opens one link or scans the QR on the TV. No app download, no accounts.", "Pick your name": "You tap your name from the list. No typing.", "Profile pic selfie": "First thing: a selfie. It becomes your player pic for the night (live camera only).", "Lobby (host view)": "Javi's screen: let people in, sit people out, keep Javi & Michelle apart, perks on/off, round times.", "Waiting to be let in": "Nobody gets in until the host taps Let In.", "Lobby (player view)": "Everyone sees their team, who's here, and the next round's settings. In the real game a round can't start until every phone allows location, camera and motion, and passes the sound test.", "Phone check + sound test": "Top of the lobby. The round can't start until every phone plays the 3 sounds and allows location, camera and motion.", "Make this face": "50 silly faces. You get one, then the camera opens with it at the top.", "Last Seen": "Seeker perk: who has stayed still the longest, how far they were, and a rough arrow.", "Closest Seeker: the seeker": "If a hider spots you within 100 feet, your phone goes full alarm so you look down.", "Gas: get inside": "Hiders outside the gold line get 25 seconds. Tap to shrink it into the map.", "Gas: too slow": "Still in the gas? Seekers see you until you step back inside.", "Gas: a hider is stuck": "Live dots, all in the gas box. The popup tucks itself away after 8 seconds.", "Camping clock": "Seekers in the jail area see how long they have before it counts as camping.", "How to play": "A quick 4-screen tutorial pops up the first time. Back and Next both work.", "Safety check": "Before every round: stay off streets, no climbing, stay away from the water.", "Hide time": "2 minutes to hide. Seekers have to stay at the start, and hiders get warned if one leaves early.", "Seeking": "15-minute round, same timer on every phone. Seekers tag, hiders survive and free friends from jail.", "Caught!": "When anyone gets caught, every phone shows their face rising up with a cannon boom. Took a selfie earlier? That's you. RIP.", "Did Jeran tag you": "After a tag, the hider confirms. No answer in 30 seconds counts as caught.", "In jail": "Caught? Wait at jail. Tap I Got Freed if a teammate tags you out, or poke a seeker to negotiate.", "Poke a seeker": "Seekers show up as numbers, not names. Pick one to tap them on the shoulder.", "Poke sent": "You find out who you poked, but only the first letter. The rest is blurred.", "Poke: seeker might": "If the seeker taps On My Way, you get a maybe. If they ignore you, you get nothing.", "Got poked": "The seeker never knows who poked them.", "Did you free": "Either side can start a rescue. The other confirms, or it goes through after 30 seconds.", "Rescue popup": "A free hider tagged you out of jail. Confirm and you're back in the game.", "Selfie camera": "Perks cost a selfie, just your face. The screen turns white like a ring light.", "Spin reel": "Then the slot machine spins. You can only hold one perk, and spin again every 2 minutes.", "Video re-roll: the button": "Holding a perk you don't like, or got NOTHING? Re-roll it with a video. 2 per round, 1 minute apart.", "Video re-roll: the question": "A quick question, or a dare. 1 minute max, and you only get one redo. Tap ↻ to see another question.", "Jail video: the button": "Stuck in jail? One try every 2 minutes.", "Jail video: the question": "Jail gets its own questions.", "Jail video: the wheel": "5% of it is green. Green = you walk out.", "Highlight reel": "Every photo and video in order, with the name, round and question. The host plays it at the end.", "Radar": "Seeker perk: see every hider for 10 seconds. Tap the screen to shrink it.", "Your spot was revealed": "If Radar catches you, your whole screen goes red and a fat cat is disappointed in you. Tap to shrink.", "Exposed! (what seekers": "Backfire perk: a hider's spot pings to all the seekers.", "Exposed! (the unlucky": "Bad spin as a hider? Everyone knows where you are. Different cat every time.", "Compass": "Seeker perk: an arrow points at the closest hider for 20 seconds.", "Clone (beta)": "Real timing: a seeker just scanned. You have the whole Radar (15 s) to tap PLACE A CLONE, tap the map, pick a name, DROP. Tap ↻ to retry.", "Radar with a clone": "The seeker sees two Michelles. One is fake. Someone has a clone.", "Ghost Mode prompt": "Hider perk: when a seeker scans, you get 5 seconds to hide from the radar.", "Jingle Bells": "Seeker perk: a random hider's phone plays Jingle Bells and flashes. Good luck hiding.", "Snowed In: caught": "Move while frozen and the GPS catches you. CHEATER. You can't close this one.", "Snowed In": "Backfire: the seeker is frozen for 15 seconds and the hiders get told.", "Invulnerability": "Hider perk: 20 seconds where tags don't count. It freezes at 1 second if a seeker is close.", "Hot & Cold": "Seeker perk: hot or cold as you get closer to a hider.", "Closest Seeker (far)": "Hider perk: seeker more than 30 m away? You only get a circle they're somewhere in.", "Closest Seeker (close)": "Within 30 m (about 100 feet) you see their exact spot, and their phone goes off.", "Chat": "One public chat for everyone. Names show only the first letter, the rest is blurred.", "Seeker Sight": "Hider perk: see where every seeker is.", "Hot Feet: bigger": "Hider perk: your zone gets 50% bigger for 2 minutes. Blue line = yours.", "Hot Feet: gas": "Then green gas slowly fills your extra space back in. Get back inside.", "Gas: live map": "Seeker perk: gas fills the edges. Hiders get 25 seconds to get inside the gold line. Red dot is you.", "Gas + Jammer": "Jammer: hiders can't use perks for a minute. They can still free people from jail.", "Recruiting": "Seekers can recruit prisoners with a selfie. Jail locks for 1 minute.", "Camping popup": "Seeker in the yellow jail area for 1:30 gets this. Green resets the timer, red frees everyone in jail. No answer in 1:30 = same as red.", "Camping: what everyone": "Still there when the 1:30 runs out? Every phone gets this, and everyone in jail goes free.", "Camping: the camper": "And the camper is frozen, and knows everyone knows.", "Ghost Mode worked": "Pop-up messages look like this.", "Emergency stop": "Anyone can stop the game. It takes 4 silly confirmations, and everyone sees who did it.", "Round over: get back": "Everyone's live spot and the play structure. Tap to shrink it. It goes away when everybody is back.", "Round over": "Points for catches, rescues, recruits and surviving. Top 4 plus funny awards.", "Selfie album": "Every selfie from the night is here with the face they had to make. It only opens when no round is going on."};
+const TOUR_CAP = {"Camping: the people in jail": "Only when a seeker taps NAH, I'M DOING MY OWN THING. 3 different dogs take turns. Tap ↻ to see the next one.", "Join screen": "Everyone opens one link or scans the QR on the TV. No app download, no accounts.", "Pick your name": "You tap your name from the list. No typing.", "Profile pic selfie": "First thing: a selfie. It becomes your player pic for the night (live camera only).", "Lobby (host view)": "Javi's screen: let people in, sit people out, keep Javi & Michelle apart, perks on/off, round times.", "Waiting to be let in": "Nobody gets in until the host taps Let In.", "Lobby (player view)": "Everyone sees their team, who's here, and the next round's settings. In the real game a round can't start until every phone allows location, camera and motion, and passes the sound test.", "Phone check + sound test": "Top of the lobby. The round can't start until every phone plays the 3 sounds and allows location, camera and motion.", "Make this face": "50 silly faces. You get one, then the camera opens with it at the top.", "Last Seen": "Seeker perk: who has stayed still the longest, how far they were, and a rough arrow.", "Closest Seeker: the seeker": "If a hider spots you within 100 feet, your phone goes full alarm so you look down.", "Gas: get inside": "Hiders outside the gold line get 25 seconds. Tap to shrink it into the map.", "Gas: too slow": "Still in the gas? Seekers see you until you step back inside.", "Gas: a hider is stuck": "Live dots, all in the gas box. The popup tucks itself away after 8 seconds.", "Camping clock": "Seekers in the jail area see how long they have before it counts as camping.", "How to play": "A quick 4-screen tutorial pops up the first time. Back and Next both work.", "Safety check": "Before every round: stay off streets, no climbing, stay away from the water.", "Hide time": "2 minutes to hide. Seekers have to stay at the start, and hiders get warned if one leaves early.", "Seeking": "15-minute round, same timer on every phone. Seekers tag, hiders survive and free friends from jail.", "Caught!": "When anyone gets caught, every phone shows their face rising up with a cannon boom. Took a selfie earlier? That's you. RIP.", "Did Jeran tag you": "After a tag, the hider confirms. No answer in 30 seconds counts as caught.", "In jail": "Caught? Wait at jail. Tap I Got Freed if a teammate tags you out, or poke a seeker to negotiate.", "Poke a seeker": "Seekers show up as numbers, not names. Pick one to tap them on the shoulder.", "Poke sent": "You find out who you poked, but only the first letter. The rest is blurred.", "Poke: seeker might": "If the seeker taps On My Way, you get a maybe. If they ignore you, you get nothing.", "Got poked": "The seeker never knows who poked them.", "Did you free": "Either side can start a rescue. The other confirms, or it goes through after 30 seconds.", "Rescue popup": "A free hider tagged you out of jail. Confirm and you're back in the game.", "Selfie camera": "Perks cost a selfie, just your face. The screen turns white like a ring light.", "Spin reel": "Then the slot machine spins. You can only hold one perk, and spin again every 2 minutes.", "Video re-roll: the button": "Holding a perk you don't like, or got NOTHING? Re-roll it with a video. 2 per round, 1 minute apart.", "Video re-roll: the question": "A quick question, or a dare. 1 minute max, and you only get one redo. Tap ↻ to see another question.", "Jail video: the button": "Stuck in jail? One try every 2 minutes.", "Jail video: the question": "Jail gets its own questions.", "Jail video: the wheel": "5% of it is green. Green = you walk out.", "Highlight reel": "All the photos first, round by round. Then up to 10 minutes of videos. The host plays it at the end.", "Radar": "Seeker perk: see every hider for 10 seconds. Tap the screen to shrink it.", "Your spot was revealed": "If Radar catches you, your whole screen goes red and a fat cat is disappointed in you. Tap to shrink.", "Exposed! (what seekers": "Backfire perk: a hider's spot pings to all the seekers.", "Exposed! (the unlucky": "Bad spin as a hider? Everyone knows where you are. Different cat every time.", "Compass": "Seeker perk: an arrow points at the closest hider for 20 seconds.", "Clone (beta)": "Real timing: a seeker just scanned. You have the whole Radar (15 s) to tap PLACE A CLONE, tap the map, pick a name, DROP. Tap ↻ to retry.", "Radar with a clone": "The seeker sees two Michelles. One is fake. Someone has a clone.", "Ghost Mode prompt": "Hider perk: when a seeker scans, you get 5 seconds to hide from the radar.", "Jingle Bells": "Seeker perk: a random hider's phone plays Jingle Bells and flashes. Good luck hiding.", "Snowed In: caught": "Move while frozen and the GPS catches you. CHEATER. You can't close this one.", "Snowed In": "Backfire: the seeker is frozen for 15 seconds and the hiders get told.", "Invulnerability": "Hider perk: 20 seconds where tags don't count. It freezes at 1 second if a seeker is close.", "Hot & Cold": "Seeker perk: hot or cold as you get closer to a hider.", "Closest Seeker (far)": "Hider perk: seeker more than 30 m away? You only get a circle they're somewhere in.", "Closest Seeker (close)": "Within 30 m (about 100 feet) you see their exact spot, and their phone goes off.", "Chat": "One public chat for everyone. Names show only the first letter, the rest is blurred.", "Seeker Sight": "Hider perk: see where every seeker is.", "Hot Feet: bigger": "Hider perk: your zone gets 50% bigger for 2 minutes. Blue line = yours.", "Hot Feet: gas": "Then green gas slowly fills your extra space back in. Get back inside.", "Gas: live map": "Seeker perk: gas fills the edges. Hiders get 25 seconds to get inside the gold line. Red dot is you.", "Gas + Jammer": "Jammer: hiders can't use perks for a minute. They can still free people from jail.", "Recruiting": "Seekers can recruit prisoners with a selfie. Jail locks for 1 minute.", "Camping popup": "Seeker in the yellow jail area for 1:30 gets this. Green resets the timer, red frees everyone in jail. No answer in 1:30 = same as red.", "Camping: what everyone": "Still there when the 1:30 runs out? Every phone gets this, and everyone in jail goes free.", "Camping: the camper": "And the camper is frozen, and knows everyone knows.", "Ghost Mode worked": "Pop-up messages look like this.", "Emergency stop": "Anyone can stop the game. It takes 4 silly confirmations, and everyone sees who did it.", "Round over: get back": "Everyone's live spot and the play structure. Tap to shrink it. It goes away when everybody is back.", "Round over": "Points for catches, rescues, recruits and surviving. Top 4 plus funny awards.", "Selfie album": "Every selfie from the night is here with the face they had to make. It only opens when no round is going on."};
 const capFor = (t) => { for (const k of Object.keys(TOUR_CAP).sort((a, b) => b.length - a.length)) if (t.startsWith(k)) return TOUR_CAP[k]; return ''; };
   function bar() {
     let b = document.getElementById('tourbar');

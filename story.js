@@ -1,8 +1,8 @@
 // Story mode (?story=1): a TikTok-style walk through every feature, with short timers.
-import * as FX from './fx.js?v=54';
-import * as PU from './perks-ui.js?v=54';
-import * as P from './perks.js?v=54';
-import { JOINVILLE } from './geo.js?v=54';
+import * as FX from './fx.js?v=55';
+import * as PU from './perks-ui.js?v=55';
+import * as P from './perks.js?v=55';
+import { JOINVILLE } from './geo.js?v=55';
 
 export function runStory({ esc, ROSTER, shrinkUrl, toast }) {
   const me = { name: 'Michelle', avatar: null };
@@ -35,7 +35,7 @@ export function runStory({ esc, ROSTER, shrinkUrl, toast }) {
     { sec: 'MANHUNT LIVE', t: 'MANHUNT LIVE', c: 'The glow-in-the-dark manhunt game for the Christmas party. Every phone is part of the game.', body: () => `<h1 class="logo" style="font-size:54px">MANHUNT<br>LIVE</h1><p class="label gold" style="text-align:center">WED · DEC 23 · JOINVILLE PARK</p>`, tip: 'TAP THE RIGHT SIDE TO START' },
     { sec: 'THE BASICS', t: 'WHO ARE YOU?', c: 'Everyone opens one link (or scans the QR on the TV) and taps their name. No typing, no app.', body: () => `<div class="grid2">${ROSTER.slice(0, 10).map((n) => `<button class="chip ${n === me.name ? 'on' : ''}" data-s="name" data-n="${esc(n)}">${esc(n)}</button>`).join('')}</div>` },
     { sec: 'THE BASICS', t: 'LIVE SELFIE', c: 'A live selfie becomes your player pic for the night. No uploads, it has to be real.', body: () => `<div style="align-self:center">${face(150)}</div>${btn(me.avatar ? 'RETAKE SELFIE' : 'TAKE MY SELFIE')}`, act: () => PU.openSelfie({ need: 1, title: 'YOUR PLAYER PIC', sub: 'Live camera only. Nothing gets saved in this demo.', onOk: async (f, photo) => { me.avatar = await shrinkUrl(photo, 200, 0.8); show(i); } }) },
-    { sec: 'THE BASICS', t: "YOU'RE IN", c: 'Two teams: Candy Cane and Mistletoe. They take turns seeking and hiding.', body: () => `<div class="role hider" style="flex-direction:column;gap:12px;padding:22px">${face(110)}<p class="label" style="color:var(--bg)">TEAM MISTLETOE</p><h1 style="font-size:40px">${esc(me.name.toUpperCase())}</h1><h1 style="font-size:22px">HIDER</h1></div>` },
+    { sec: 'THE BASICS', t: "YOU'RE IN", c: 'Team Candy Cane seeks, Team Mistletoe hides. New seekers every round, so everybody gets a turn.', body: () => `<div class="role hider" style="flex-direction:column;gap:12px;padding:22px">${face(110)}<p class="label" style="color:var(--bg)">TEAM MISTLETOE</p><h1 style="font-size:40px">${esc(me.name.toUpperCase())}</h1><h1 style="font-size:22px">HIDER</h1></div>` },
     { sec: 'THE BASICS', t: 'SAFETY FIRST', c: 'Before every round, everyone sees the rules.', body: () => `<div class="card"><p class="soft">Stay off the streets. No climbing. Stay away from the water. Gentle tags only. Keep it quiet, there are houses next door.</p><button class="btn" data-s="noop">GOT IT</button></div>` },
     { sec: 'THE BASICS', t: 'HIDE!', c: 'Hiders get 2 minutes. Seekers have to stay at the start, and hiders get warned if one leaves early. (Sped up.)', body: () => `<p class="timer" data-s="clk" style="font-size:64px">2:00</p><div data-s="go"></div>${btn('START HIDE TIME')}`, act: () => countdown('[data-s="clk"]', 120, 0, 30, () => { $('[data-s="go"]').innerHTML = `<div class="banner gold" style="justify-content:center;font-size:26px;font-family:var(--hd)">SEEKERS GO!</div>`; FX.play('ding'); }) },
     { sec: 'THE BASICS', t: 'THE GAME SCREEN', c: 'One timer, synced on every phone. 15-minute rounds. You always see who is left and who is in jail.', body: () => `<div class="role hider"><div><p class="label" style="color:var(--bg)">TEAM MISTLETOE</p><h1>HIDER</h1></div></div><div class="card" style="align-items:center"><p class="label cyan">TIME LEFT</p><p class="timer">11:59</p></div><div class="grid2"><div class="stat"><span class="label">HIDERS LEFT</span><b style="color:var(--mint)">4/5</b></div><div class="stat"><span class="label">IN JAIL</span><b style="color:var(--coral)">1</b></div></div>` },

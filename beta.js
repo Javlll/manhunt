@@ -1,8 +1,8 @@
 // Videos: Confession Cam -> re-roll the perk you're holding, or plead your way out of jail. Plus the highlight reel.
 // On in every room unless the host switches Videos off.
-import * as P from './perks.js?v=54';
-import * as FX from './fx.js?v=54';
-import { question, dare } from './confess.js?v=54';
+import * as P from './perks.js?v=55';
+import * as FX from './fx.js?v=55';
+import { question, dare } from './confess.js?v=55';
 
 let C; // { S, esc, nameOf, now, render, toast, beep, phase, isHost, showReel, faceDetector, micResult }
 // full quality (1080p) turns on once video storage is set up for the project: rooms/SETTINGS/hdVideo = true.
@@ -252,14 +252,27 @@ export async function flush() {
   } catch (e) { /* no signal: the timer tries again */ } finally { busy = false; }
 }
 
-// ---------- highlight reel: every photo and video, all rounds in order ----------
+// ---------- highlight reel: photos first (round by round), then the videos, 10 minutes of them at most ----------
+export const REEL_MAX_S = 600, PHOTOS_MAX_S = 300;
 const WHAT = { reroll: 'RE-ROLL CONFESSION', jail: 'PLEADING FROM JAIL', profile: 'PROFILE PIC', squad: 'SEEKER SELFIE', hider: 'HIDER SELFIE', recruit: 'RECRUIT SELFIE' };
-export async function reelItems(db, code) {
+// 10 minutes of videos, fair: take turns person by person until it's full. Then play them in the order they happened
+export function pickClips(clips, max = REEL_MAX_S) {
+  const by = {}, hash = (t) => [...String(t)].reduce((x, c) => (x * 31 + c.charCodeAt(0)) % 1000003, 7);
+  for (const c of clips) (by[c.by || c.name] = by[c.by || c.name] || []).push(c);
+  const lines = Object.values(by).map((l) => l.sort((a, b) => hash(a.k) - hash(b.k))), out = []; let left = max;
+  while (lines.some((l) => l.length)) for (const l of lines) { const c = l.shift(), d = c && (c.dur || 10); if (c && d <= left) { out.push(c); left -= d; } }
+  return out.sort((a, b) => a.t - b.t);
+}
+export async function reelItems(db, code, every = false) {
   const [ph, cl] = await Promise.all([db.get(`photos/${code}`), db.get(`${clipRoom(code)}/meta`)]);
-  const items = [...Object.entries(ph || {}).map(([k, v]) => ({ k, media: 'photo', cap: v.face ? `${v.emo || ''} ${v.face}` : '', ...v })),
-    ...Object.entries(cl || {}).map(([k, v]) => ({ k, media: 'clip', cap: v.q, ...v }))].sort((a, b) => (a.round || 0) - (b.round || 0) || a.t - b.t);
+  const photos = Object.entries(ph || {}).map(([k, v]) => ({ k, media: 'photo', cap: v.face ? `${v.emo || ''} ${v.face}` : '', ...v })).sort((a, b) => (a.round || 0) - (b.round || 0) || a.t - b.t);
+  const clips = Object.entries(cl || {}).map(([k, v]) => ({ k, media: 'clip', cap: v.q, ...v })).sort((a, b) => a.t - b.t);
   const out = []; let r = null;
-  for (const it of items) { if ((it.round || 0) !== r) { r = it.round || 0; out.push({ media: 'title', text: r ? `ROUND ${r}` : 'THE CAST' }); } out.push(it); }
+  if (!every) for (const it of photos) { if ((it.round || 0) !== r) { r = it.round || 0; out.push({ media: 'title', text: r ? `ROUND ${r}` : 'THE CAST' }); } out.push(it); }
+  const vids = every ? clips : pickClips(clips);
+  if (vids.length) out.push({ media: 'title', text: every ? 'EVERY VIDEO' : 'THE VIDEOS' }, ...vids);
+  out.photoS = Math.max(2, Math.min(4.5, PHOTOS_MAX_S / Math.max(1, photos.length))); // tons of photos? they go faster
+  out.total = clips.length; out.shown = vids.length;
   return out;
 }
 export async function openReel(db, code, onClose, locked) {
@@ -281,18 +294,19 @@ export async function openReel(db, code, onClose, locked) {
     const bin = atob(parts.join('')), u8 = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
     const u = URL.createObjectURL(new Blob([u8], { type: it.mime || 'video/mp4' })); urls.set(it.k, u); return u;
   }
+  const allBtn = () => (items.total > items.shown ? `<button class="btn ghost sm" data-r="every" style="max-width:300px">WATCH ALL ${items.total} VIDEOS</button>` : '');
   const next = () => show(i + 1), later = (ms) => { clearTimeout(timerId); timerId = setTimeout(next, ms); };
   async function show(n) {
     if (dead) return;
     const me = ++run; clearTimeout(timerId); v.pause(); sv.hidden = true; paused = false; i = Math.max(0, n);
     bar.style.width = `${Math.min(100, (i / items.length) * 100)}%`;
-    if (i >= items.length) { message(`<p class="logo">THAT'S A WRAP</p><button class="btn" data-r="play" style="max-width:280px">PLAY IT AGAIN</button>`); return; }
+    if (i >= items.length) { message(`<p class="logo">THAT'S A WRAP</p><button class="btn" data-r="play" style="max-width:280px">PLAY IT AGAIN</button>${allBtn()}`); return; }
     const it = items[i];
     if (it.media === 'title') { message(`<p class="logo">${esc(it.text)}</p>`); later(1800); }
     else {
       ti.hidden = true; cap.hidden = false;
       cap.innerHTML = `<b>${esc(it.name)}</b><span>${it.round ? `ROUND ${it.round} · ` : ''}${it.media === 'clip' && it.type === 'dare' ? 'DARE' : WHAT[it.kind] || ''}</span>${it.cap ? `<p>${esc(it.cap)}</p>` : ''}`;
-      if (it.media === 'photo') { v.hidden = true; im.hidden = false; im.src = it.img; sv.href = it.img; sv.download = `manhunt-${it.name}-r${it.round || 0}.jpg`; sv.hidden = false; later(4500); }
+      if (it.media === 'photo') { v.hidden = true; im.hidden = false; im.src = it.img; sv.href = it.img; sv.download = `manhunt-${it.name}-r${it.round || 0}.jpg`; sv.hidden = false; later(items.photoS * 1000); }
       else {
         im.hidden = true; v.hidden = false; v.removeAttribute('src');
         try {
@@ -313,6 +327,7 @@ export async function openReel(db, code, onClose, locked) {
     const b = ev.target.closest('[data-r]');
     if (b?.dataset.r === 'save') { paused = true; clearTimeout(timerId); v.pause(); return; } // the link itself opens the file
     if (b?.dataset.r === 'close') return close();
+    if (b?.dataset.r === 'every') { v.load(); try { items = await reelItems(db, code, true); show(0); } catch (e) {} return; }
     if (b?.dataset.r === 'play') { v.load(); try { wake = await navigator.wakeLock?.request('screen'); } catch (e) {} show(0); return; }
     if (i < 0 || i >= items.length) return;
     const x = ev.clientX / window.innerWidth;
@@ -325,8 +340,8 @@ export async function openReel(db, code, onClose, locked) {
   try { items = await reelItems(db, code); } catch (e) { message('<p class="soft">Could not load it. Check your signal.</p>'); return; }
   if (dead) return;
   const nP = items.filter((x) => x.media === 'photo').length, clips = items.filter((x) => x.media === 'clip');
-  const secs = items.reduce((a, x) => a + (x.media === 'title' ? 1.8 : x.media === 'photo' ? 4.5 : x.dur || 10), 0);
+  const secs = items.reduce((a, x) => a + (x.media === 'title' ? 1.8 : x.media === 'photo' ? items.photoS : x.dur || 10), 0);
   if (!nP && !clips.length) { message('<p class="logo" style="font-size:32px">NOTHING YET</p><p class="soft">Selfies and videos show up here after a round.</p>'); return; }
   message(`<p class="label cyan">ROOM ${esc(code)}</p><p class="logo">THE HIGHLIGHT REEL</p><p class="soft">${nP} photo${nP === 1 ? '' : 's'} · ${clips.length} video${clips.length === 1 ? '' : 's'} · about ${secs < 90 ? `${Math.round(secs)} seconds` : `${Math.round(secs / 60)} minutes`}</p>
-    <button class="btn" data-r="play" style="max-width:300px">PLAY THE REEL</button><p class="muted">Tap the right side to skip, the left to go back, the middle to pause.</p>`);
+    <button class="btn" data-r="play" style="max-width:300px">PLAY THE REEL</button>${allBtn()}<p class="muted">Photos first, then the videos.</p><p class="muted">Tap the right side to skip, the left to go back, the middle to pause.</p>`);
 }

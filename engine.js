@@ -1,14 +1,14 @@
 // Manhunt Live game engine. Every rule lives here, written against the small db API
 // in db.js, so phones and the simulation run exactly the same code.
 
-import { nearJail, JOINVILLE } from './geo.js?v=54';
+import { nearJail, JOINVILLE } from './geo.js?v=55';
 
 export const ROSTER = ['Javi', 'Jeran', 'Michelle', 'Alisson', 'Tall Brian', 'Short Brian',
   'Esiake', 'Miles', 'Massion', 'Tami', 'Stacey'];
 export const pidOf = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 export const TEAM_NAME = { red: 'Candy Cane', green: 'Mistletoe' };
 
-export const DEFAULTS = { perks: false, hideSec: 120, seekSec: 900, catchRemindSec: 15, catchAutoSec: 30, rescueExpireSec: 30 };
+export const DEFAULTS = { seekers: 2, perks: false, hideSec: 120, seekSec: 900, catchRemindSec: 15, catchAutoSec: 30, rescueExpireSec: 30 };
 export const POINTS = { catch: 3, rescue: 3, perMinute: 1, surviveRound: 5 };
 
 const R = (code) => `rooms/${code}`;
@@ -92,18 +92,42 @@ export async function removeBot(db, code) { await db.remove(`${R(code)}/players/
 export async function setSetting(db, code, key, val) { await db.set(`${R(code)}/settings/${key}`, val); }
 
 // ---------- teams ----------
-// keepApart: array of [pidA, pidB] pairs that must be on different teams
-export function shuffleTeams(pids, keepApart = [], rng = Math.random) {
-  for (let attempt = 0; attempt < 200; attempt++) {
+// keepApart / pairUp: arrays of [pidA, pidB] that must be on different teams / the same team
+const teamsOk = (teams, keepApart = [], pairUp = []) => keepApart.every(([x, y]) => !(x in teams) || !(y in teams) || teams[x] !== teams[y])
+  && pairUp.every(([x, y]) => !(x in teams) || !(y in teams) || teams[x] === teams[y]);
+export function shuffleTeams(pids, keepApart = [], rng = Math.random, pairUp = []) {
+  let teams = {};
+  for (let attempt = 0; attempt < 400; attempt++) {
     const a = [...pids];
     for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
     const half = Math.ceil(a.length / 2);
-    const teams = {};
+    teams = {};
     a.forEach((p, i) => { teams[p] = i < half ? 'green' : 'red'; });
-    const ok = keepApart.every(([x, y]) => !(x in teams) || !(y in teams) || teams[x] !== teams[y]);
-    if (ok) return teams;
+    if (teamsOk(teams, keepApart, pairUp)) return teams;
   }
-  throw new Error('Could not split teams with those rules');
+  return teams; // too few people for the rule (like 2 players who are paired up): play anyway
+}
+// how many seekers a round starts with. 0 = split everybody into two even teams
+export const seekersN = (room) => { const n = room?.settings?.seekers; return n === 0 ? 0 : +n || 2; };
+// everybody gets a turn: picks the group that has been seeker the least so far (random when tied)
+export function pickSeekers(pids, count, sought = {}, { keepApart = [], pairUp = [], last = [], bots = [], rng = Math.random } = {}) {
+  const n = Math.max(1, Math.min(count, pids.length - 1));
+  const known = pids.map((p) => sought[p]).filter((x) => x != null), base = known.length ? Math.min(...known) : 0; // someone who joined late doesn't get stuck seeking to catch up
+  const botCost = pids.filter((p) => !bots.includes(p)).length > n ? 1e6 : 0; // the Test Bot hides unless there's nobody else to seek
+  let best = [], low = Infinity, any = [];
+  const go = (i, cur) => {
+    if (cur.length === n) {
+      const teams = Object.fromEntries(pids.map((p) => [p, cur.includes(p) ? 'red' : 'green'])), ok = teamsOk(teams, keepApart, pairUp);
+      if (!ok) { any.push(cur); return; }
+      const cost = cur.reduce((t, p) => t + 10 * ((sought[p] ?? base) + 1) ** 2 + (last.includes(p) ? 3 : 0) + (bots.includes(p) ? botCost : 0), 0);
+      if (cost < low) { low = cost; best = [cur]; } else if (cost === low) best.push(cur);
+      return;
+    }
+    for (let k = i; k <= pids.length - (n - cur.length); k++) go(k + 1, [...cur, pids[k]]);
+  };
+  go(0, []);
+  const from = best.length ? best : any;
+  return from[Math.floor(rng() * from.length)];
 }
 
 function teamSizes(teams, pids) {
@@ -113,7 +137,7 @@ function teamSizes(teams, pids) {
 }
 
 // ---------- rounds ----------
-export async function startRound(db, code, { reshuffle = false, keepApart = [], rng = Math.random } = {}) {
+export async function startRound(db, code, { reshuffle = false, keepApart = [], pairUp = [], rng = Math.random } = {}) {
   const room = await db.get(R(code));
   if (!room) throw new Error('No room');
   const now = db.now();
@@ -123,17 +147,34 @@ export async function startRound(db, code, { reshuffle = false, keepApart = [], 
   const pids = Object.keys(players).filter((p) => players[p].approved && players[p].playing);
   if (pids.length < 2) throw new Error('Need at least 2 players');
 
-  let teams = { ...(room.teams || {}) };
-  const missing = pids.some((p) => !teams[p]);
-  if (reshuffle || missing) teams = shuffleTeams(pids, keepApart, rng);
-  const sizes = teamSizes(teams, pids);
-  if (!sizes.red || !sizes.green) { teams = shuffleTeams(pids, keepApart, rng); }
-  const sz = teamSizes(teams, pids);
-
-  // hiders get the extra person: the smaller team seeks; on even teams the roles swap each round
-  let seekTeam;
-  if (sz.red !== sz.green) seekTeam = sz.red < sz.green ? 'red' : 'green';
-  else seekTeam = room.round && room.round.seekTeam === 'red' ? 'green' : 'red';
+  let teams, seekTeam;
+  const want = seekersN(room);
+  if (want) {
+    const last = Object.entries(room.state || {}).filter(([, v]) => v.role === 'seeker' && !v.recruited).map(([p]) => p);
+    const seekers = pickSeekers(pids, want, room.sought || {}, { keepApart, pairUp, last, rng, bots: pids.filter((p) => players[p].bot) });
+    seekTeam = 'red';
+    teams = Object.fromEntries(pids.map((p) => [p, seekers.includes(p) ? 'red' : 'green']));
+  } else {
+    teams = { ...(room.teams || {}) };
+    const missing = pids.some((p) => !teams[p]), prev = room.round?.seekTeam;
+    const here = () => Object.fromEntries(pids.map((p) => [p, teams[p]]));
+    if (reshuffle || missing) teams = shuffleTeams(pids, keepApart, rng, pairUp);
+    let sizes = teamSizes(teams, pids);
+    if (!sizes.red || !sizes.green) teams = shuffleTeams(pids, keepApart, rng, pairUp);
+    // same teams as last round, but the Michelle switch changed: trade one person instead of mixing everybody up
+    if (!teamsOk(here(), keepApart, pairUp)) {
+      const [x, y] = [...pairUp, ...keepApart][0], other = pids.filter((p) => p !== x && p !== y && teams[p] !== teams[y]);
+      if (other.length) { const t = other[Math.floor(rng() * other.length)]; [teams[t], teams[y]] = [teams[y], teams[t]]; } else teams = shuffleTeams(pids, keepApart, rng, pairUp);
+    }
+    // the teams take turns seeking. Odd number of people: one seeker hides this round, so hiders still get the extra person
+    sizes = teamSizes(teams, pids);
+    if (prev && !reshuffle && !missing) seekTeam = prev === 'red' ? 'green' : 'red';
+    else seekTeam = sizes.red <= sizes.green ? 'red' : 'green';
+    if (sizes[seekTeam] > pids.length / 2) {
+      const special = [...pairUp, ...keepApart].flat(), can = pids.filter((p) => teams[p] === seekTeam && !special.includes(p));
+      if (can.length) teams[can[Math.floor(rng() * can.length)]] = seekTeam === 'red' ? 'green' : 'red';
+    }
+  }
 
   const s = room.settings || DEFAULTS;
   const seekStart = now + s.hideSec * 1000;
@@ -157,8 +198,10 @@ export async function startRound(db, code, { reshuffle = false, keepApart = [], 
       ? { role, status: 'seeker' }
       : { role, status: 'free', freeSince: seekStart, freeMs: 0 };
   });
-  await db.update(R(code), { teams, state, catches: null, rescues: null, freedBy: null, perks: null, effects: null, jailLock: null, comboUsed: null, pokes: null });
-  await log(db, code, `Round ${round.n}: Team ${TEAM_NAME[seekTeam]} seeks`);
+  const sought = { ...(room.sought || {}) }, seeking = pids.filter((p) => teams[p] === seekTeam), floor = Math.min(...pids.map((p) => sought[p] ?? Infinity));
+  for (const p of pids) sought[p] = (sought[p] ?? (Number.isFinite(floor) ? floor : 0)) + (seeking.includes(p) ? 1 : 0);
+  await db.update(R(code), { teams, state, sought, catches: null, rescues: null, freedBy: null, perks: null, effects: null, jailLock: null, comboUsed: null, pokes: null });
+  await log(db, code, want ? `Round ${round.n}: ${seeking.map((p) => players[p].name).join(' + ')} ${seeking.length > 1 ? 'are' : 'is'} seeking` : `Round ${round.n}: Team ${TEAM_NAME[seekTeam]} seeks`);
   return round;
 }
 
@@ -443,7 +486,7 @@ export async function resetScores(db, code) {
 export async function restartGame(db, code) {
   const round = await db.get(`${R(code)}/round`);
   if (ACTIVE.includes(effectivePhase(round, db.now()))) return { ok: false, reason: 'Stop this round first, then start over' };
-  await db.update(R(code), { round: null, state: null, teams: null, scores: null, log: null, catches: null, rescues: null, freedBy: null,
+  await db.update(R(code), { round: null, state: null, teams: null, sought: null, scores: null, log: null, catches: null, rescues: null, freedBy: null,
     perks: null, effects: null, jailLock: null, comboUsed: null, pokes: null, epoch: db.now() });
   return { ok: true };
 }
