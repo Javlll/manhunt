@@ -1,7 +1,7 @@
 // Perk wheels, recruiting and the camping check. Same db API as engine.js.
-import { effectivePhase, log, bump, checkRoundEnd, videosOn } from './engine.js?v=56';
-import { distM } from './geo.js?v=56';
-export { catchCut } from './engine.js?v=56';
+import { effectivePhase, log, bump, checkRoundEnd, videosOn } from './engine.js?v=57';
+import { distM } from './geo.js?v=57';
+export { catchCut } from './engine.js?v=57';
 
 const R = (code) => `rooms/${code}`;
 const SPIN_COOLDOWN = 120000;
@@ -326,7 +326,8 @@ export async function campingRelease(db, code, seekerPid, saidNah = false) {
     await db.tx(`${R(code)}/state/${p}`, (s) => { did = !!(s && s.status === 'jail'); return did ? { ...s, status: 'free', freeSince: now, caughtAt: null, caughtBy: null } : undefined; });
     if (did) { n++; freed[p] = 1; }
   }
-  await addEffect(db, code, { type: 'campfreeze', by: seekerPid, t: now, until: now + DUR.campfreeze, shame: true, ...(saidNah && n ? { freed } : {}) });
+  if (!n) return 0; // nobody was in jail, so there was nothing to camp
+  await addEffect(db, code, { type: 'campfreeze', by: seekerPid, t: now, until: now + DUR.campfreeze, shame: true, ...(saidNah ? { freed } : {}) });
   const who = (await db.get(`${R(code)}/players/${seekerPid}/name`)) || seekerPid;
   await log(db, code, `${who} camped the jail and is being a little bitch. ${n} prisoner${n === 1 ? '' : 's'} free!`);
   return n;

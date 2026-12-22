@@ -1,8 +1,8 @@
 // Videos: Confession Cam -> re-roll the perk you're holding, or plead your way out of jail. Plus the highlight reel.
 // On in every room unless the host switches Videos off.
-import * as P from './perks.js?v=56';
-import * as FX from './fx.js?v=56';
-import { question, dare } from './confess.js?v=56';
+import * as P from './perks.js?v=57';
+import * as FX from './fx.js?v=57';
+import { question, dare } from './confess.js?v=57';
 
 let C; // { S, esc, nameOf, now, render, toast, beep, phase, isHost, showReel, faceDetector, micResult }
 // full quality (1080p) turns on once video storage is set up for the project: rooms/SETTINGS/hdVideo = true.
@@ -32,6 +32,40 @@ export function jailBtn() {
   return `<button class="btn ghost sm" disabled>${C.esc(why.toUpperCase())}</button>`;
 }
 export function savingHtml() { return pending ? `<p class="label gold" style="text-align:center">SAVING ${pending} VIDEO${pending > 1 ? 'S' : ''}<span data-clip-pct>${pct ? ` · ${pct}%` : ''}</span>. KEEP THE APP OPEN</p>` : ''; }
+// ---------- the GONG: while the reel plays, every phone gets a button. Half of them = next video ----------
+// rooms/<CODE>/reel = { on, seq (goes up with every video), name, t (when it started), until, here: {pid: seq}, votes: {pid: seq} }
+export const GONG_WAIT = 5000;
+let playing = null; // set while THIS phone is the one playing the reel
+export function gongState(reel, now) {
+  if (!reel?.on || now > (reel.until || 0)) return null;
+  const seq = reel.seq || 0, votes = seq ? Object.keys(reel.votes || {}).filter((p) => reel.votes[p] === seq) : [];
+  const here = new Set([...Object.keys(reel.here || {}).filter((p) => reel.here[p] >= seq - 1), ...votes]); // phones that have the game open right now
+  const need = Math.max(1, Math.ceil(here.size / 2));
+  return { seq, name: reel.name || '', video: !!reel.t, opensAt: (reel.t || 0) + GONG_WAIT, open: !!reel.t && now >= reel.t + GONG_WAIT, votes: votes.length, need, hit: votes.length >= need, voted: (p) => votes.includes(p) };
+}
+const myGong = () => (C?.S?.room && !playing && !['hide', 'seek'].includes(C.phase()) ? gongState(C.S.room.reel, C.now()) : null);
+export const gongOn = () => !!myGong();
+export const gongSig = () => { const g = myGong(); return g ? [g.seq, g.open, g.video].join() : ''; };
+let gongSeen = false;
+export function gongTick() { // tells the TV phone "I'm here", so half means half of the phones that are really open
+  const S = C?.S, g = myGong(); if (!g) { gongSeen = false; if (S) S.hereSeq = null; return; }
+  if (!gongSeen) { gongSeen = true; window.scrollTo(0, 0); }
+  if (!document.hidden && S.pid && S.room.reel.here?.[S.pid] !== g.seq && S.hereSeq !== g.seq) { S.hereSeq = g.seq; S.db.set(`rooms/${S.code}/reel/here/${S.pid}`, g.seq).catch(() => { S.hereSeq = null; }); }
+}
+export function gongCard() {
+  const g = myGong(); if (!g) return '';
+  const mine = g.voted(C.S.pid), out = g.video && g.hit;
+  return `<div class="card gong-card"><p class="label gold">THE REEL IS PLAYING</p>
+    <p class="big gong-who">${g.video ? C.esc(g.name) : 'PHOTOS FIRST'}</p>
+    <button class="gong ${mine || out ? 'hit' : ''}" data-act="gong" ${g.open && !mine && !out ? '' : 'disabled'}>GONG</button>
+    <p class="label ${g.votes ? 'coral' : ''}">${!g.video ? 'OPENS WHEN THE VIDEOS START' : out ? 'GONGED! NEXT VIDEO' : !g.open ? `OPENS IN <span data-clock="until:${g.opensAt}"></span>` : `${g.votes} OF ${g.need} VOTES`}</p>
+    <p class="soft">${g.video && !mine ? 'Boring? Vote to skip it.' : mine ? 'You voted to skip this one.' : 'Watch the TV.'}</p></div>`;
+}
+async function hitGong() {
+  const S = C.S, g = myGong(); if (!g?.open || g.voted(S.pid)) return;
+  if (navigator.vibrate) navigator.vibrate(60);
+  try { await S.db.set(`rooms/${S.code}/reel/votes/${S.pid}`, g.seq); } catch (e) { C.toast('No signal. Try again'); }
+}
 export function lobbyCard() {
   const S = C.S, reel = C.isHost() && (S.room.round?.n || 0) > 0 && !['hide', 'seek'].includes(C.phase()) ? `<button class="btn cyan" data-act="play-reel">PLAY THE HIGHLIGHT REEL</button>${ai.total ? `<p class="muted" style="text-align:center;margin:-4px 0 0" data-ai-line>${aiLine()}</p>` : ''}` : '';
   if (!S.room.settings?.beta) return savingHtml() + reel;
@@ -42,6 +76,7 @@ export async function action(act) {
   if (act === 'reroll') { startReroll(); return true; }
   if (act === 'plead') { startPlea(); return true; }
   if (act === 'play-reel') { openReel(S.db, S.code); return true; }
+  if (act === 'gong') { hitGong(); return true; }
   return false;
 }
 function startReroll() {
@@ -56,13 +91,17 @@ function startReroll() {
 function startPlea() {
   const S = C.S, why = P.pleaInfo(S.room, S.pid, C.now());
   if (why) { C.toast(why === 'cooldown' ? 'One try every 2 minutes' : why); return; }
-  confess({ role: 'jail', kind: 'jail', title: 'PLEAD YOUR CASE', onDone: freedomWheel });
+  confess({ role: 'jail', kind: 'jail', title: 'PLEAD YOUR CASE', onDone: () => {
+    if (S.room?.state?.[S.pid]?.status === 'jail') freedomWheel(); else C.toast(['hide', 'seek'].includes(C.phase()) ? "You're already out of jail. Your video still made the reel" : 'Your video made the reel');
+  } });
 }
 // after the jail video: a real wheel, 5% of it is green
 export function freedomWheel() {
   const S = C.S, L = $L();
-  const shut = () => { idle = null; L.onclick = null; L.hidden = true; L.innerHTML = ''; C.render(); };
+  const shut = () => { idle = null; jailOnly = null; L.onclick = null; L.hidden = true; L.innerHTML = ''; C.render(); };
+  let spin = '', freed = false; // '' = not yet, 'wait' = asking, 'won' = your own 5%, 'lost'
   idle = shut; // round over? the wheel goes away too
+  jailOnly = () => { if (spin === 'won') return; if (spin === 'wait') { freed = true; return; } shut(); }; // somebody else got you out
   L.hidden = false; L.classList.remove('ringlight');
   L.innerHTML = `<div class="card" style="text-align:center;border-color:var(--gold);align-items:center"><p class="label gold">SPIN FOR FREEDOM</p>
     <div class="fw"><div class="fw-wheel"><span style="transform:rotate(9deg)">FREE</span></div><div class="fw-pin"></div></div>
@@ -71,10 +110,12 @@ export function freedomWheel() {
   L.onclick = async (ev) => {
     const b = ev.target.closest('[data-fw]'); if (!b || b.disabled) return;
     if (b.dataset.fw === 'close') return shut();
-    b.disabled = true; b.textContent = 'COME ON...';
+    b.disabled = true; b.textContent = 'COME ON...'; spin = 'wait';
     const r = await P.pleadCase(S.db, S.code, S.pid).catch(() => ({ ok: false, reason: 'No signal' }));
     const t = L.querySelector('[data-fw-t]'), s = L.querySelector('[data-fw-s]'), w = L.querySelector('.fw-wheel');
     if (!w) return;
+    spin = r.ok && r.free ? 'won' : 'lost';
+    if (freed && spin === 'lost') { shut(); return; }
     const end = (big, small, color, btn) => { t.textContent = big; t.style.color = color; s.textContent = small; b.disabled = false; b.textContent = btn; b.dataset.fw = 'close'; };
     if (!r.ok) { end('NO SPIN', `${r.reason}. Your video still made the reel.`, 'var(--gold)', 'OK'); return; }
     // green is 0-18 degrees. Losing sometimes stops right next to it, because that's funnier
@@ -91,24 +132,38 @@ export function freedomWheel() {
 // ---------- Confession Cam ----------
 const MIMES = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'];
 // the question slide closes when the round ends. A video you're already recording doesn't, so nobody loses one
-let idle = null, open = null;
+let idle = null, open = null, wrapUp = null, jailOnly = null;
 // one redo per video. Backing out and coming back doesn't give you another one
 const redone = new Set();
-export function closeAll() { const f = open; open = null; idle = null; if (f) f(); }
+export function closeAll() { const f = open; open = null; idle = null; wrapUp = null; jailOnly = null; if (f) f(); playing?.(); }
+// a new round started: recorder, review screen, wheel or reel left open would hide your role
+export function newRound() { const f = wrapUp; wrapUp = null; if (f) f(); else closeIdle(); }
+// a teammate freed you (or you got recruited): nothing left to spin for
+export function outOfJail() { const f = jailOnly; jailOnly = null; if (f) f(); }
 export function closeIdle() { const f = idle; idle = null; if (f) f(); }
 function confess({ role, kind, title, onDone }) {
   const S = C.S, L = $L(), esc = C.esc, round = S.room?.round?.n || 0;
   const opt = { question: question(role), dare: null };
   const rk = `${S.code}/${round}/${kind}`; if (C.demo) redone.delete(rk);
   let type = 'question', stream = null, rec = null, tick = null, url = null, dead = false;
-  let sound = false, micErr = '';
+  let sound = false, micErr = '', saved = false, wrapping = false;
   const stopCam = () => { clearInterval(tick); FX.closeMedia(stream); stream = null; };
-  const close = () => { dead = true; idle = null; open = null; stopCam(); if (url) URL.revokeObjectURL(url); L.onclick = null; L.hidden = true; L.innerHTML = ''; L.classList.remove('ringlight'); C.render(); };
+  const close = () => { dead = true; idle = null; open = null; wrapUp = null; jailOnly = null; stopCam(); if (url) URL.revokeObjectURL(url); L.onclick = null; L.hidden = true; L.innerHTML = ''; L.classList.remove('ringlight'); C.render(); };
   open = close;
+  const save = async (blob, dur) => {
+    if (saved) return; saved = true;
+    const id = 'c' + C.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    await keep({ id, code: S.code, blob, meta: { by: S.pid, name: C.nameOf(S.pid), role, round, kind, type, q: opt[type], t: C.now(), dur: Math.round(dur * 10) / 10, mime: blob.type || 'video/mp4', size: blob.size, ...(hd ? { hd: true } : {}) } });
+    redone.delete(rk);
+  };
+  const keepIt = async (take) => { close(); if (take && take.dur >= 1) { await save(take.blob, take.dur); flush(); C.toast('New round! Your video was saved'); } };
+  wrapUp = () => {
+    if (rec?.state === 'recording') { wrapping = true; rec.stop(); setTimeout(() => { if (!dead) close(); }, 2500); } else keepIt(review.take);
+  };
   const head = `<p class="label gold">CONFESSION CAM</p>`;
 
   function slide() {
-    idle = close;
+    idle = close; if (kind === 'jail') jailOnly = close;
     L.hidden = false; L.classList.remove('ringlight');
     L.innerHTML = `<div class="card" style="text-align:center;border-color:var(--gold)">${head}<p class="label">${title} · ${type === 'dare' ? 'DARE' : 'QUESTION'}</p>
       <p class="big face-txt">${esc(opt[type])}</p>
@@ -117,7 +172,7 @@ function confess({ role, kind, title, onDone }) {
       <button class="btn ghost sm" data-cc="swap">${type === 'dare' ? 'BACK TO THE QUESTION' : 'GIVE ME A DARE INSTEAD'}</button><button class="link" data-cc="cancel">Never mind</button></div>`;
   }
   async function cam() {
-    idle = null;
+    idle = null; jailOnly = null;
     L.classList.toggle('ringlight', S.seen.flash !== false);
     L.innerHTML = `<div class="card selfie" style="text-align:center"><p class="facebar">${esc(opt[type])}</p>
       <video playsinline muted autoplay class="cc-video" style="transform:scaleX(-1)"></video><p class="label gold" data-cc-msg>STARTING CAMERA...</p>
@@ -154,6 +209,7 @@ function confess({ role, kind, title, onDone }) {
       const dur = Math.min(MAX_S, (Date.now() - t0) / 1000), blob = new Blob(parts, { type: (rec.mimeType || mime || 'video/mp4').split(';')[0] });
       stopCam();
       if (dead) return;
+      if (wrapping) { keepIt(blob.size ? { blob, dur } : null); return; }
       if (!blob.size) { C.toast('That did not record. Try again'); slide(); return; }
       review(blob, dur, face === false);
     };
@@ -180,11 +236,8 @@ function confess({ role, kind, title, onDone }) {
       ${noFace ? '<p class="soft" style="color:var(--gold)">We didn\'t see your face in that one.</p>' : `<p class="muted">${sound ? "Sound recorded. It's only muted here so you don't give yourself away." : "No sound on this one. The mic didn't start."}</p>`}
       ${redone.has(rk) ? '<p class="soft" style="margin:0">That was your one redo. This one counts.</p><button class="btn mint" data-cc="use">USE IT</button>'
     : '<div class="grid2"><button class="btn ghost" data-cc="again">REDO ONCE</button><button class="btn mint" data-cc="use">USE IT</button></div>'}</div>`;
-    review.done = async () => {
-      const id = 'c' + C.now().toString(36) + Math.random().toString(36).slice(2, 7);
-      await keep({ id, code: S.code, blob, meta: { by: S.pid, name: C.nameOf(S.pid), role, round, kind, type, q: opt[type], t: C.now(), dur: Math.round(dur * 10) / 10, mime: blob.type || 'video/mp4', size: blob.size, ...(hd ? { hd: true } : {}) } });
-      redone.delete(rk); close(); flush(); await onDone();
-    };
+    review.take = { blob, dur };
+    review.done = async () => { await save(blob, dur); close(); flush(); await onDone(); };
   }
   L.onclick = async (ev) => {
     const b = ev.target.closest('[data-cc]'); if (!b || b.disabled) return;
@@ -194,7 +247,7 @@ function confess({ role, kind, title, onDone }) {
     if (a === 'cam') cam();
     if (a === 'rec') record();
     if (a === 'stop' && rec?.state === 'recording') rec.stop();
-    if (a === 'again') { if (redone.has(rk)) return; redone.add(rk); if (url) { URL.revokeObjectURL(url); url = null; } cam(); }
+    if (a === 'again') { if (redone.has(rk)) return; redone.add(rk); review.take = null; if (url) { URL.revokeObjectURL(url); url = null; } cam(); }
     if (a === 'use') { b.disabled = true; b.textContent = 'SAVING...'; await review.done(); }
   };
   slide();
@@ -269,11 +322,11 @@ export async function judgeAll(db, code, onTick) {
     const list = Object.entries(meta || {}).filter(([, v]) => v.path), todo = list.filter(([k]) => !got?.[k]);
     ai.total = list.length; ai.done = list.length - todo.length; tick();
     if (!todo.length) return;
-    const { judge } = await import('./judge.js?v=56'); let bad = 0;
+    const { judge } = await import('./judge.js?v=57'); let bad = 0; const again = new Set(); // one more try for a video that failed
     const worker = async () => {
       while (todo.length && bad < 4 && !roundOn()) {
         const [k, v] = todo.shift();
-        try { const r = await judge(v, aiKey); await db.set(`${base}/ai/${k}`, { ...r, t: Date.now() }); bad = 0; ai.done++; tick(); } catch (e) { bad++; console.warn('AI picker', e?.message || e); }
+        try { const r = await judge(v, aiKey); await db.set(`${base}/ai/${k}`, { ...r, t: Date.now() }); bad = 0; ai.done++; tick(); } catch (e) { bad++; if (!again.has(k)) { again.add(k); todo.push([k, v]); } console.warn('AI picker', e?.message || e); }
       }
     };
     await Promise.all([worker(), worker(), worker()]);
@@ -323,9 +376,45 @@ export async function openReel(db, code, onClose, locked) {
   ahead.preload = 'auto'; ahead.muted = true;
   L.hidden = false; L.classList.remove('ringlight');
   L.innerHTML = `<div class="reel"><div class="reel-stage"><video playsinline hidden></video><img alt="" hidden><div class="reel-title"></div></div>
-    <div class="reel-cap" hidden></div><div class="reel-bar"><i></i></div><a class="reel-save" target="_blank" rel="noopener" data-r="save" hidden>SAVE</a><button class="reel-x" data-r="close" aria-label="Close">&#10005;</button></div>`;
-  const v = L.querySelector('video'), im = L.querySelector('img'), ti = L.querySelector('.reel-title'), cap = L.querySelector('.reel-cap'), bar = L.querySelector('.reel-bar i'), sv = L.querySelector('.reel-save');
-  const close = () => { dead = true; clearTimeout(timerId); v.pause(); ahead.removeAttribute('src'); urls.forEach((u) => URL.revokeObjectURL(u)); wake?.release?.().catch(() => {}); L.onclick = null; L.hidden = true; L.innerHTML = ''; onClose?.(); };
+    <div class="reel-cap" hidden></div><div class="reel-bar"><i></i></div><a class="reel-save" target="_blank" rel="noopener" data-r="save" hidden>SAVE</a><button class="reel-gong" data-r="gong" hidden></button><button class="reel-x" data-r="close" aria-label="Close">&#10005;</button></div>`;
+  const v = L.querySelector('video'), im = L.querySelector('img'), ti = L.querySelector('.reel-title'), cap = L.querySelector('.reel-cap'), bar = L.querySelector('.reel-bar i'), sv = L.querySelector('.reel-save'), gb = L.querySelector('.reel-gong');
+  v.disableRemotePlayback = true; v.setAttribute('x-webkit-airplay', 'deny'); // screen sharing: keep the video inside the page, so the TV shows the names and the votes too
+  // ---- gong: this phone is the referee. It tells everybody which video is on, counts the votes and skips
+  const inRoom = !!C?.S?.room && C.S.code === code, RP = `rooms/${code}/reel`;
+  let gongs = inRoom, live = false, seq = 0, unsub = null, reel = null, clipAt = 0, gonging = 0, gTimer = null;
+  const say = (o) => { if (!live) return; db.onDisconnectSet?.(RP, null); db.update(RP, { on: true, ...o }).catch(() => {}); };
+  const tally = () => {
+    const g = live && clipAt && gonging !== run ? gongState(reel, db.now()) : null, ok = g && g.seq === seq && g.video;
+    gb.hidden = !ok; if (!ok) return;
+    const mine = inRoom && g.voted(C.S.pid), wait = Math.ceil((g.opensAt - db.now()) / 1000);
+    gb.disabled = !g.open || mine || !inRoom; gb.classList.toggle('hot', g.votes > 0);
+    gb.textContent = g.open ? `GONG ${g.votes} OF ${g.need}` : `GONG IN ${Math.max(1, wait)}`;
+    if (g.open && g.hit) bong(items[i]);
+  };
+  async function gongStart() {
+    if (!gongs || live || !items.some((x) => x.media === 'clip')) return;
+    live = true; playing = close; seq = 0; clipAt = 0;
+    try {
+      if (!inRoom && !(await db.get(`rooms/${code}/host`))) { live = false; playing = null; return; } // that room is gone
+      await db.set(RP, { on: true, seq: 0, t: 0, until: db.now() + 600000, ...(inRoom ? { here: { [C.S.pid]: 0 } } : {}) });
+    } catch (e) {}
+    if (dead || !live) { db.set(RP, null).catch(() => {}); return; }
+    db.onDisconnectSet?.(RP, null); unsub = db.on(RP, (x) => { reel = x; tally(); }); gTimer = setInterval(tally, 500);
+    if (items[i]?.media === 'clip' && !v.paused) onAir(items[i]); // the first video beat us to it
+  }
+  function onAir(it) { // a video really started
+    if (!live || clipAt) return;
+    clipAt = db.now(); seq++;
+    say({ seq, name: it.name || '', t: clipAt, until: clipAt + ((it.dur || 20) + 60) * 1000, ...(inRoom ? { [`here/${C.S.pid}`]: seq } : {}) });
+  }
+  function offAir(on) { if (clipAt) { clipAt = 0; gb.hidden = true; if (!on) say({ t: 0, until: db.now() + 600000 }); } }
+  function gongStop() { if (!live) return; live = false; playing = null; clearInterval(gTimer); unsub?.(); unsub = null; clipAt = 0; gb.hidden = true; db.set(RP, null).catch(() => {}); }
+  function bong(it) {
+    gonging = run; clearTimeout(timerId); v.onended = v.onerror = v.onplaying = v.onwaiting = null; v.pause(); gb.hidden = true; sv.hidden = true;
+    message(`<div class="bong"><i></i><p class="logo">GONG!</p></div><p class="big">${esc(it?.name || '').toUpperCase()} GOT GONGED</p>`); FX.play('gong'); later(2200);
+  }
+  if (inRoom) wrapUp = () => close();
+  const close = () => { gongStop(); if (inRoom) wrapUp = null; dead = true; clearTimeout(timerId); v.pause(); ahead.removeAttribute('src'); urls.forEach((u) => URL.revokeObjectURL(u)); wake?.release?.().catch(() => {}); L.onclick = null; L.hidden = true; L.innerHTML = ''; onClose?.(); };
   const message = (html) => { v.hidden = true; im.hidden = true; cap.hidden = true; ti.hidden = false; ti.innerHTML = html; };
   async function clipUrl(it) {
     if (urls.has(it.k)) return urls.get(it.k);
@@ -341,6 +430,7 @@ export async function openReel(db, code, onClose, locked) {
     if (dead) return;
     const me = ++run; clearTimeout(timerId); v.pause(); sv.hidden = true; paused = false; i = Math.max(0, n);
     bar.style.width = `${Math.min(100, (i / items.length) * 100)}%`;
+    const it0 = items[i]; if (i >= items.length) gongStop(); else offAir(it0.media === 'clip');
     if (i >= items.length) { message(`<p class="logo">THAT'S A WRAP</p><button class="btn" data-r="play" style="max-width:280px">PLAY IT AGAIN</button>${allBtn()}`); return; }
     const it = items[i];
     if (it.media === 'title') { message(`<p class="logo">${esc(it.text)}</p>`); later(1800); }
@@ -354,7 +444,7 @@ export async function openReel(db, code, onClose, locked) {
           const u = await clipUrl(it); if (me !== run || dead) return;
           v.src = u; v.muted = false; v.onended = next; v.onerror = () => later(400);
           later(15000); // never starts? skip it
-          v.onplaying = () => { if (me === run && !paused) later(((it.dur || 20) - v.currentTime + 5) * 1000); }; // in case the phone never says "ended"
+          v.onplaying = () => { if (me === run) onAir(it); if (me === run && !paused) later(((it.dur || 20) - v.currentTime + 5) * 1000); }; // in case the phone never says "ended"
           v.onwaiting = () => { if (me === run && !paused) later(20000); };
           sv.href = u; sv.download = `manhunt-${it.name}-r${it.round || 0}.${(it.mime || '').includes('webm') ? 'webm' : 'mp4'}`; sv.hidden = false;
           await v.play().catch(async () => { v.muted = true; await v.play().catch(() => {}); });
@@ -396,16 +486,18 @@ export async function openReel(db, code, onClose, locked) {
       b.disabled = true; try { if (!same) await db.set(`${clipRoom(code)}/picks`, b.dataset.r === 'edit-ai' ? null : on.size ? Object.fromEntries([...on].map((k) => [k, true])) : { none: true }); items = await reelItems(db, code); } catch (e) {}
       editing = false; title(); return;
     }
-    if (b?.dataset.r === 'save') { paused = true; clearTimeout(timerId); v.pause(); return; } // the link itself opens the file
+    if (b?.dataset.r === 'gong') { if (live && clipAt && inRoom) db.set(`${RP}/votes/${C.S.pid}`, seq).catch(() => {}); return; }
+    if (b?.dataset.r === 'save') { if (clipAt) say({ until: db.now() + 900000 }); paused = true; clearTimeout(timerId); v.pause(); return; } // the link itself opens the file
     if (b?.dataset.r === 'close') return close();
-    if (b?.dataset.r === 'every') { v.load(); try { items = await reelItems(db, code, true); show(0); } catch (e) {} return; }
-    if (b?.dataset.r === 'play') { v.load(); try { wake = await navigator.wakeLock?.request('screen'); } catch (e) {} show(0); return; }
+    if (b?.dataset.r === 'every') { v.load(); FX.unlockSound(); try { items = await reelItems(db, code, true); gongStart(); show(0); } catch (e) {} return; }
+    if (b?.dataset.r === 'play') { v.load(); FX.unlockSound(); gongStart(); try { wake = await navigator.wakeLock?.request('screen'); } catch (e) {} show(0); return; }
     if (i < 0 || i >= items.length) return;
     const x = ev.clientX / window.innerWidth;
     if (x < 0.3) show(i - 1); else if (x > 0.7) next();
     else if (paused) { paused = false; if (items[i].media === 'clip') v.play().catch(() => {}); else later(2500); }
-    else { paused = true; clearTimeout(timerId); v.pause(); }
+    else { if (clipAt) say({ until: db.now() + 900000 }); paused = true; clearTimeout(timerId); v.pause(); }
   };
+  L.querySelector('.reel').addEventListener('change', (ev) => { if (ev.target.matches('[data-gongs]')) gongs = ev.target.checked; });
   message('<p class="muted">Loading the reel...</p>');
   if (locked) { message('<p class="logo" style="font-size:32px">NO PEEKING</p><p class="soft">There\'s a round going on. The reel opens when it\'s over.</p>'); return; }
   try { items = await reelItems(db, code); } catch (e) { message('<p class="soft">Could not load it. Check your signal.</p>'); return; }
@@ -415,8 +507,8 @@ export async function openReel(db, code, onClose, locked) {
     const secs = items.reduce((a, x) => a + (x.media === 'title' ? 1.8 : x.media === 'photo' ? items.photoS : x.dur || 10), 0), judged = Object.keys(items.scores).length;
     if (!nP && !clips.length) { message('<p class="logo" style="font-size:32px">NOTHING YET</p><p class="soft">Selfies and videos show up here after a round.</p>'); return; }
     message(`<p class="label cyan">ROOM ${esc(code)}</p><p class="logo">THE HIGHLIGHT REEL</p><p class="soft">${nP} photo${nP === 1 ? '' : 's'} · ${clips.length} video${clips.length === 1 ? '' : 's'} · about ${secs < 90 ? `${Math.round(secs)} seconds` : `${Math.round(secs / 60)} minutes`}</p>
-      ${clips.length && (items.mine || judged) ? `<p class="soft" style="margin:0">${items.mine ? 'You picked the videos.' : `The AI picked the ${clips.length} funniest out of ${items.total}.`}</p>` : ''}${ai.total && ai.done < ai.total && ai.busy ? `<p class="label gold" data-ai-line>${aiLine()}</p>` : ''}
-      <button class="btn" data-r="play" style="max-width:300px">PLAY THE REEL</button>${items.total && !C?.demo && C?.isHost?.() ? '<button class="btn ghost sm" data-r="edit" style="max-width:300px">ADD OR REMOVE VIDEOS</button>' : ''}${allBtn()}<p class="muted">Photos first, then the videos.</p><p class="muted">Tap the right side to skip, the left to go back, the middle to pause.</p>`);
+      ${clips.length && (items.mine || judged) ? `<p class="soft" style="margin:0">${items.mine ? 'You picked the videos.' : judged < items.clips.filter((c) => c.path).length * 0.9 ? `The AI has watched ${judged} of ${items.total} videos so far.` : `The AI picked the ${clips.length} funniest out of ${items.total}.`}</p>` : ''}${ai.total && ai.done < ai.total && ai.busy ? `<p class="label gold" data-ai-line>${aiLine()}</p>` : ''}
+      <button class="btn" data-r="play" style="max-width:300px">PLAY THE REEL</button>${items.total && !C?.demo && C?.isHost?.() ? '<button class="btn ghost sm" data-r="edit" style="max-width:300px">ADD OR REMOVE VIDEOS</button>' : ''}${allBtn()}${clips.length ? `<label class="toggle reel-tog">GONG button on everyone's phone<input type="checkbox" data-gongs ${gongs ? 'checked' : ''}></label>` : ''}<p class="muted">Photos first, then the videos.</p><p class="muted">Tap the right side to skip, the left to go back, the middle to pause.</p>`);
   }
   title();
   // still some it hasn't watched? finish now, then pick again (unless you already hit play)

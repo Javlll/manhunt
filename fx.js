@@ -1,5 +1,5 @@
 // Sounds, pixel cats, the "tribute caught" animation and the live gas map.
-import { centroid } from './geo.js?v=56';
+import { centroid } from './geo.js?v=57';
 
 // ---------- sound: real <audio> plays even when Web Audio is muted ----------
 const SR = 22050;
@@ -75,6 +75,15 @@ const SOUNDS = {
   },
   gaswarn: () => { const out = new Float32Array(SR * 0.7); tone(out, 0, 0.2, 740, 0.22, 'sine'); tone(out, 0.24, 0.4, 988, 0.22, 'sine'); return out; },
   free: () => { const out = new Float32Array(SR * 1.9); [523, 659, 784, 1046].forEach((f, k) => tone(out, k * 0.16, 0.15, f, 0.55)); [784, 1046].forEach((f, k) => tone(out, 0.75 + k * 0.18, k ? 0.8 : 0.16, f, 0.6)); return out; },
+  gong: () => { // big metal plate: a thump, then a pile of off-key rings that fade slowly
+    const out = new Float32Array(SR * 2.8), R = [[98, 0.5, 1.3], [146, 0.34, 1.6], [203, 0.3, 1.9], [277, 0.24, 2.3], [361, 0.18, 2.9], [489, 0.13, 3.8], [652, 0.09, 5]];
+    for (let i = 0; i < out.length; i++) {
+      const t = i / SR; let x = 0;
+      for (const [f, a, d] of R) x += a * Math.sin(2 * Math.PI * f * t * (1 - 0.012 * t) + 0.6 * Math.sin(2 * Math.PI * 4.5 * t)) * Math.exp(-d * t);
+      out[i] = (x + (Math.random() * 2 - 1) * 0.5 * Math.exp(-45 * t)) * Math.min(1, i / 60) * 0.6;
+    }
+    return out;
+  },
   ding: () => { const out = new Float32Array(SR * 0.9); tone(out, 0, 0.18, 988, 0.5); tone(out, 0.2, 0.18, 1319, 0.5); tone(out, 0.4, 0.4, 1568, 0.5); return out; },
 };
 function url(kind) { return urls[kind] || (urls[kind] = wavUrl(SOUNDS[kind]())); }

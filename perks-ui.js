@@ -1,9 +1,9 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=56';
-import { distM, bearingDeg, centroid, nearJail, inCampArea, zoneStatus, JOINVILLE } from './geo.js?v=56';
-import * as FX from './fx.js?v=56';
-import { nextFace } from './faces.js?v=56';
+import * as P from './perks.js?v=57';
+import { distM, bearingDeg, centroid, nearJail, inCampArea, zoneStatus, JOINVILLE } from './geo.js?v=57';
+import * as FX from './fx.js?v=57';
+import { nextFace } from './faces.js?v=57';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -423,7 +423,7 @@ async function openClonePlacer(key) {
     <button class="btn cyan" data-cl="drop">DROP CLONE</button>
     <button class="link" data-cl="back">Back to the game</button></div>`;
   let Lf = null, map = null, marker = null;
-  try { const ZE = await import('./zone-edit.js?v=56'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
+  try { const ZE = await import('./zone-edit.js?v=57'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
   const me = S.loc ? [S.loc.lat, S.loc.lng] : null;
   if (Lf && document.getElementById('cl-map')) {
     const host = document.getElementById('cl-map'); host.innerHTML = '';
@@ -603,10 +603,11 @@ export function perkLoop(st) {
     else if (Date.now() - S.outSince >= P.OUT_GRACE && Date.now() - (S.outPing || 0) >= P.OUT_GRACE) { S.outPing = Date.now(); P.outZonePing(S.db, S.code, S.pid).catch(() => {}); }
   } else if (S.zone !== 'out' || st.status !== 'free') { S.outSince = null; S.outPing = 0; }
   // camping: seeker in the yellow jail area for 1:30 straight gets a 1:30 warning to leave.
-  // Still there when it runs out = everyone in jail goes free + the camper is frozen. Leaving resets the timer.
+  // Still there when it runs out = everyone in jail goes free + the camper is frozen. Leaving (or an empty jail) resets the timer.
   const lock = P.jailLock(room, now);
   const jail = room.jail || JOINVILLE.jail;
-  const inside = st.status === 'seeker' && S.loc && Date.now() - S.locT < 60000 && inCampArea(S.loc, jail, S.loc.acc) && !(lock && lock.by === S.pid);
+  const held = Object.values(room.state || {}).some((x) => x.status === 'jail'); // empty jail = nothing to camp
+  const inside = held && st.status === 'seeker' && S.loc && Date.now() - S.locT < 60000 && inCampArea(S.loc, jail, S.loc.acc) && !(lock && lock.by === S.pid);
   if (inside && !P.isFrozen(room, S.pid, now)) {
     if (!S.campSince) S.campSince = Date.now();
     const warnAt = S.campSince + P.campSec(room) * 1000, endAt = warnAt + P.campWarnSec(room) * 1000;

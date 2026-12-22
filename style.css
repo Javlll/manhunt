@@ -241,3 +241,13 @@ body.touring .pf-foot{bottom:130px}
 .pk input{width:28px;height:28px;flex:none;accent-color:var(--gold);margin:2px 0 0}.pk label{flex:1;min-width:0;cursor:pointer;display:flex;flex-direction:column;gap:3px}
 .pk label span{color:var(--soft);font-size:14px}.pk label i{font-size:14px;color:var(--mint);font-style:normal;overflow-wrap:anywhere}
 .pk>div{display:flex;flex-direction:column;gap:8px;align-items:flex-end;flex:none}.pk em{font-style:normal;font-family:var(--hd);font-size:22px;color:var(--gold)}.pk .btn{width:auto;min-height:40px;padding:0 12px;font-size:13px}
+
+/* the gong */
+.gong-card{text-align:center;align-items:center;border-color:var(--gold)}.gong-who{margin:0;color:var(--gold);min-height:1.1em;overflow-wrap:anywhere}
+.gong{width:min(62vw,240px);aspect-ratio:1;border-radius:50%;border:6px solid #000;box-shadow:0 0 0 5px #8A6410,0 9px 0 5px #000;margin:6px 0 16px;cursor:pointer;font-family:var(--hd);font-size:42px;color:#2A1B00;background:radial-gradient(circle,#FFE98A 0 17%,#C98F14 18% 20%,#FFD23F 21% 52%,#D9A11C 53% 56%,#FFD23F 57% 78%,#B97F10 79%);touch-action:manipulation}
+.gong:active:not(:disabled){transform:translateY(5px);box-shadow:0 0 0 5px #8A6410,0 4px 0 5px #000}.gong:disabled{filter:grayscale(.65) brightness(.62);cursor:default}.gong.hit:disabled{filter:none;opacity:.85;box-shadow:0 0 0 7px var(--coral),0 9px 0 5px #000}
+.reel-gong{position:absolute;top:calc(env(safe-area-inset-top) + 14px);left:50%;transform:translateX(-50%);height:48px;padding:0 18px;border:3px solid #000;border-radius:24px;background:var(--gold);color:var(--bg);font-family:var(--hd);font-size:17px;white-space:nowrap;cursor:pointer}
+.reel-gong[hidden]{display:none}.reel-gong:disabled{background:rgba(0,0,0,.6);color:var(--gold);border-color:var(--gold)}.reel-gong.hot{background:var(--coral);color:#0E0B1F;border-color:#000}
+.reel-tog{width:100%;max-width:300px;text-align:left}
+.bong{position:relative;display:flex;align-items:center;justify-content:center;width:min(70vw,320px);aspect-ratio:1}.bong i{position:absolute;inset:0;border-radius:50%;border:6px solid #000;box-shadow:0 0 0 5px #8A6410;background:radial-gradient(circle,#FFE98A 0 17%,#C98F14 18% 20%,#FFD23F 21% 52%,#D9A11C 53% 56%,#FFD23F 57% 78%,#B97F10 79%)}.bong .logo{position:relative;color:#fff;text-shadow:4px 4px 0 var(--coral),0 0 0 #000;-webkit-text-stroke:6px #000;paint-order:stroke fill;font-size:min(16vw,72px)}
+@media (prefers-reduced-motion:no-preference){.bong{animation:bong .09s 14 alternate}@keyframes bong{from{transform:translateX(-9px) rotate(-2deg)}to{transform:translateX(9px) rotate(2deg)}}}

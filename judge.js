@@ -1,7 +1,7 @@
 // The AI picker: Google's Gemini watches each video, writes down what was said, and scores how funny it is.
 // Runs on the phone that's hosting (or playing the reel), between rounds. Never during one.
 // Uses its own copy of Firebase (newer version than the game), so nothing here can break the game.
-import { firebaseConfig } from './firebase-config.js?v=56';
+import { firebaseConfig } from './firebase-config.js?v=57';
 
 const V = '13.5.1', MODELS = ['gemini-3.8-flash', 'gemini-4-hydrogen'];
 const lib = (n) => import(`https://www.gstatic.com/firebasejs/${V}/firebase-${n}.js`);
