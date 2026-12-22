@@ -1,9 +1,9 @@
 // Perk screens: selfie face check, spin reel, radar, compass, effect banners/popups,
 // recruiting and the camping check. Plugged into app.js through the ctx object.
-import * as P from './perks.js?v=46';
-import { distM, bearingDeg, centroid, nearJail, inCampArea, zoneStatus, JOINVILLE } from './geo.js?v=46';
-import * as FX from './fx.js?v=46';
-import { nextFace } from './faces.js?v=46';
+import * as P from './perks.js?v=47';
+import { distM, bearingDeg, centroid, nearJail, inCampArea, zoneStatus, JOINVILLE } from './geo.js?v=47';
+import * as FX from './fx.js?v=47';
+import { nextFace } from './faces.js?v=47';
 
 let C; // ctx from app.js: { S, E, esc, nameOf, now, render, openModal, closeModal, toast, beep, phase, myState, me }
 export function initPerksUI(ctx) { C = ctx; }
@@ -395,7 +395,7 @@ async function openClonePlacer(key) {
     <button class="btn cyan" data-cl="drop">DROP CLONE</button>
     <button class="link" data-cl="back">Back to the game</button></div>`;
   let Lf = null, map = null, marker = null;
-  try { const ZE = await import('./zone-edit.js?v=46'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
+  try { const ZE = await import('./zone-edit.js?v=47'); await ZE.loadLeaflet(); Lf = window.L; } catch (x) { document.getElementById('cl-map').innerHTML = '<p class="coral" style="padding:20px">Map did not load. Check signal.</p>'; }
   const me = S.loc ? [S.loc.lat, S.loc.lng] : null;
   if (Lf && document.getElementById('cl-map')) {
     const host = document.getElementById('cl-map'); host.innerHTML = '';
@@ -415,7 +415,8 @@ async function openClonePlacer(key) {
       else marker = Lf.marker(ev.latlng, { icon: Lf.divIcon({ className: '', html: '<div class="ze-dot" style="background:#5EE6A8;box-shadow:0 0 0 2px #5EE6A8">?</div>', iconSize: [30, 30], iconAnchor: [15, 15] }) }).addTo(map);
     });
   }
-  const close = () => { if (map) map.remove(); L0.onclick = null; L0.hidden = true; L0.innerHTML = ''; C.render(); };
+  const close = () => { roundLayer = null; if (map) map.remove(); L0.onclick = null; L0.hidden = true; L0.innerHTML = ''; C.render(); };
+  roundLayer = close;
   L0.onclick = async (ev) => {
     const asB = ev.target.closest('[data-cl-as]');
     if (asB) { st.as = asB.dataset.clAs; L0.querySelectorAll('[data-cl-as]').forEach((b) => b.classList.toggle('on', b === asB)); return; }
@@ -620,6 +621,11 @@ export async function savePhoto(kind, photo, extra = {}) {
   } catch (e) { return null; }
 }
 
+// Screens that belong to a round (face slide, game selfies, the spinner, the clone map).
+// They close by themselves when the round ends or you get caught, so they can't sit on top of what you need to see.
+let roundLayer = null;
+export function closeRoundLayer() { const f = roundLayer; roundLayer = null; if (f && !$layer().hidden) f(); }
+
 // step 1 of every game selfie: the face you have to make
 export function askFace(label, go) {
   const L = $layer(), f = nextFace(C.S.code);
@@ -627,9 +633,10 @@ export function askFace(label, go) {
   L.innerHTML = `<div class="card" style="text-align:center;border-color:var(--gold)"><p class="label gold">${label}</p>
     <p class="face-emo">${f.e}</p><p class="big face-txt">${C.esc(f.t)}</p>
     <button class="btn" data-face="go">OPEN THE CAMERA</button><button class="link" data-face="cancel">Cancel</button></div>`;
+  roundLayer = () => { L.onclick = null; L.hidden = true; L.innerHTML = ''; };
   L.onclick = (ev) => {
     const b = ev.target.closest('[data-face]'); if (!b) return;
-    L.onclick = null;
+    L.onclick = null; roundLayer = null;
     if (b.dataset.face === 'go') go(f); else { L.hidden = true; L.innerHTML = ''; }
   };
 }
@@ -653,11 +660,13 @@ export function openSelfie({ need, title, sub, onOk, allowUpload, face }) {
   };
   paintFlash();
   let stream = null, detector = null, detectorFailed = false;
-  const close = () => { stream?.getTracks().forEach((t) => t.stop()); L.hidden = true; L.innerHTML = ''; L.classList.remove('ringlight'); };
+  let shut = false;
+  const close = () => { shut = true; roundLayer = null; stream?.getTracks().forEach((t) => t.stop()); L.onclick = null; L.hidden = true; L.innerHTML = ''; L.classList.remove('ringlight'); };
+  roundLayer = face ? close : null; // profile pics aren't part of a round
   const timeout = new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), 9000));
   Promise.race([loadDetector(), timeout]).then((d) => { detector = d; }).catch(() => { detectorFailed = true; });
   navigator.mediaDevices?.getUserMedia({ video: { facingMode: 'user', width: { ideal: 720 } }, audio: false })
-    .then((s) => { stream = s; video.srcObject = s; snap.disabled = false; force.disabled = false; setCam(true); msg.textContent = (need > 1 ? `GET ${need} FACES IN THE SHOT` : 'SHOW YOUR FACE') + (S.seen.flash ? ' · TURN YOUR BRIGHTNESS UP' : ''); })
+    .then((s) => { stream = s; if (shut) { s.getTracks().forEach((t) => t.stop()); return; } video.srcObject = s; snap.disabled = false; force.disabled = false; setCam(true); msg.textContent = (need > 1 ? `GET ${need} FACES IN THE SHOT` : 'SHOW YOUR FACE') + (S.seen.flash ? ' · TURN YOUR BRIGHTNESS UP' : ''); })
     .catch((e) => { if (e?.name === 'NotAllowedError') setCam(false); msg.textContent = 'CAMERA BLOCKED. ALLOW CAMERA FOR THIS SITE IN SETTINGS.'; });
   const fileIn = L.querySelector('[data-sel-file]');
   if (fileIn) fileIn.onchange = () => {
@@ -687,6 +696,7 @@ export function openSelfie({ need, title, sub, onOk, allowUpload, face }) {
         // front flash: full white screen lights the faces, wait for the camera to adjust, then grab the frame
         whiteout.hidden = false;
         await new Promise((r) => setTimeout(r, 450));
+        if (shut) return;
       }
       canvas.width = video.videoWidth; canvas.height = video.videoHeight;
       canvas.getContext('2d').drawImage(video, 0, 0);
@@ -703,6 +713,13 @@ export function openSelfie({ need, title, sub, onOk, allowUpload, face }) {
   };
 }
 
+// beta: keeps the re-roll button inside the open spinner live, so it turns back on when its minute is up
+export function tickReel() {
+  const el = document.querySelector('#layer [data-again]:not([hidden])');
+  if (!el || !C.beta?.()) return;
+  const h = C.beta().rerollBtn();
+  if (el.__h !== h) { el.__h = h; el.innerHTML = h; }
+}
 export function showReel(role, perk) {
   const L = $layer();
   const wheel = role === 'seeker' ? P.SEEKER_WHEEL : P.HIDER_WHEEL;
@@ -713,6 +730,7 @@ export function showReel(role, perk) {
     <div data-result hidden class="card dash"><p class="label cyan">YOU GOT</p><p style="margin:0;font-family:var(--hd);font-size:22px">${P.PERK[perk].name}</p><p class="soft">${P.PERK[perk].desc}</p></div>
     <button class="btn" data-sel="ok" hidden>${perk === 'nothing' || perk === 'snowed' || perk === 'exposed' ? 'OK' : 'KEEP IT'}</button>
     <div data-again hidden style="display:contents"></div></div>`;
+  roundLayer = () => { L.onclick = null; L.hidden = true; L.innerHTML = ''; };
   const reel = L.querySelector('[data-reel]');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let i = 0, ticks = reduce ? 0 : 16;
@@ -726,7 +744,7 @@ export function showReel(role, perk) {
     C.beep(perk === 'nothing' || perk === 'snowed' || perk === 'exposed' ? 1 : 3, perk === 'snowed' || perk === 'exposed' ? 220 : 990);
   };
   step();
-  L.onclick = (ev) => { if (ev.target.closest('[data-sel="ok"], [data-act="reroll"]')) { L.onclick = null; L.hidden = true; L.innerHTML = ''; } };
+  L.onclick = (ev) => { if (ev.target.closest('[data-sel="ok"], [data-act="reroll"]')) { roundLayer = null; L.onclick = null; L.hidden = true; L.innerHTML = ''; } };
 }
 
 // ---------- taps ----------

@@ -1,8 +1,8 @@
 // BETA ONLY. Loaded when a room was made with the ?beta=1 link (or for the ?reel=CODE page).
 // The party game never loads this file. Confession Cam -> re-roll a perk, or plead your way out of jail.
-import * as P from './perks.js?v=46';
-import * as FX from './fx.js?v=46';
-import { question, dare } from './confess.js?v=46';
+import * as P from './perks.js?v=47';
+import * as FX from './fx.js?v=47';
+import { question, dare } from './confess.js?v=47';
 
 let C; // { S, esc, nameOf, now, render, toast, beep, phase, isHost, showReel, faceDetector }
 // full quality (1080p) turns on once video storage is set up for the project: rooms/SETTINGS/hdVideo = true.
@@ -77,15 +77,19 @@ function verdict(free) {
 
 // ---------- Confession Cam ----------
 const MIMES = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'];
+// the question slide closes when the round ends. A video you're already recording doesn't, so nobody loses one
+let idle = null;
+export function closeIdle() { const f = idle; idle = null; if (f) f(); }
 function confess({ role, kind, title, onDone }) {
   const S = C.S, L = $L(), esc = C.esc, round = S.room?.round?.n || 0;
   const opt = { question: question(role), dare: null };
   let type = 'question', stream = null, rec = null, tick = null, url = null, dead = false;
   const stopCam = () => { clearInterval(tick); stream?.getTracks().forEach((t) => t.stop()); stream = null; };
-  const close = () => { dead = true; stopCam(); if (url) URL.revokeObjectURL(url); L.onclick = null; L.hidden = true; L.innerHTML = ''; L.classList.remove('ringlight'); C.render(); };
+  const close = () => { dead = true; idle = null; stopCam(); if (url) URL.revokeObjectURL(url); L.onclick = null; L.hidden = true; L.innerHTML = ''; L.classList.remove('ringlight'); C.render(); };
   const head = `<p class="label gold">CONFESSION CAM · BETA</p>`;
 
   function slide() {
+    idle = close;
     L.hidden = false; L.classList.remove('ringlight');
     L.innerHTML = `<div class="card" style="text-align:center;border-color:var(--gold)">${head}<p class="label">${title} · ${type === 'dare' ? 'DARE' : 'QUESTION'}</p>
       <p class="big face-txt">${esc(opt[type])}</p>
@@ -94,6 +98,7 @@ function confess({ role, kind, title, onDone }) {
       <button class="btn ghost sm" data-cc="swap">${type === 'dare' ? 'BACK TO THE QUESTION' : 'GIVE ME A DARE INSTEAD'}</button><button class="link" data-cc="cancel">Never mind</button></div>`;
   }
   async function cam() {
+    idle = null;
     L.classList.toggle('ringlight', S.seen.flash !== false);
     L.innerHTML = `<div class="card selfie" style="text-align:center"><p class="facebar">${esc(opt[type])}</p>
       <video playsinline muted autoplay class="cc-video" style="transform:scaleX(-1)"></video><p class="label gold" data-cc-msg>STARTING CAMERA...</p>

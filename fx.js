@@ -1,5 +1,5 @@
 // Sounds, pixel cats, the "tribute caught" animation and the live gas map.
-import { centroid } from './geo.js?v=46';
+import { centroid } from './geo.js?v=47';
 
 // ---------- sound: real <audio> plays even when Web Audio is muted ----------
 const SR = 22050;
@@ -219,9 +219,12 @@ export function backMapHtml({ zone, jail, start, W = 300, H = 300 }) {
 export function updateBackMap(dots) {
   const g = window.__back, el = document.querySelector('[data-backdots]');
   if (!g || !el) return;
+  const used = []; // names of people standing together get spread out instead of piling up
   const html = dots.map((p) => {
     const x = Math.max(9, Math.min(g.W - 9, g.X(p))), y = Math.max(9, Math.min(g.H - 9, g.Y(p))), left = x > g.W * 0.6;
-    const label = p.name ? `<text x="${(x + (left ? -12 : 12)).toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="${left ? 'end' : 'start'}" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke" font-size="13" font-family="Rubik,sans-serif" font-weight="700">${escS(p.name)}</text>` : '';
+    let ly = y + 4;
+    if (p.name) { for (let k = 0; k < 12 && used.some((u) => Math.abs(u.y - ly) < 14 && Math.abs(u.x - x) < 95); k++) ly += 14; used.push({ x, y: ly }); }
+    const label = p.name ? `<text x="${(x + (left ? -12 : 12)).toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${left ? 'end' : 'start'}" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke" font-size="13" font-family="Rubik,sans-serif" font-weight="700">${escS(p.name)}</text>` : '';
     return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${p.r || 7}" fill="${p.color}" stroke="${p.me ? '#fff' : '#000'}" stroke-width="2.5"></circle>${label}`;
   }).join('');
   if (el.__h !== html) { el.__h = html; el.innerHTML = html; }

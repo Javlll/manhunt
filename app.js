@@ -1,14 +1,14 @@
-import { firebaseDB, memoryDB } from './db.js?v=46';
-import * as E from './engine.js?v=46';
-import { JOINVILLE, zoneStatus, nearJail, distM, bearingDeg } from './geo.js?v=46';
-import { FACES } from './faces.js?v=46';
-import * as P from './perks.js?v=46';
-import * as PU from './perks-ui.js?v=46';
-import * as FX from './fx.js?v=46';
-import { openZoneEditor, savedZone } from './zone-edit.js?v=46';
-import * as CH from './chat.js?v=46';
-import { startUpdater, VERSION } from './update.js?v=46';
-import { firebaseConfig } from './firebase-config.js?v=46';
+import { firebaseDB, memoryDB } from './db.js?v=47';
+import * as E from './engine.js?v=47';
+import { JOINVILLE, zoneStatus, nearJail, distM, bearingDeg } from './geo.js?v=47';
+import { FACES } from './faces.js?v=47';
+import * as P from './perks.js?v=47';
+import * as PU from './perks-ui.js?v=47';
+import * as FX from './fx.js?v=47';
+import { openZoneEditor, savedZone } from './zone-edit.js?v=47';
+import * as CH from './chat.js?v=47';
+import { startUpdater, VERSION } from './update.js?v=47';
+import { firebaseConfig } from './firebase-config.js?v=47';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -60,7 +60,7 @@ const BETA = params.has('beta'), SAVE = BETA ? 'mh-beta' : 'mh';
 function loadBeta() {
   if (S.B || S.betaLoading || !S.room?.settings?.beta) return;
   S.betaLoading = true;
-  import('./beta.js?v=46').then((m) => {
+  import('./beta.js?v=47').then((m) => {
     m.initBeta({ S, esc, nameOf, now, render, toast, beep, phase, isHost, showReel: PU.showReel, faceDetector: PU.faceDetector });
     S.B = m; render();
   }).catch(() => {}).finally(() => { S.betaLoading = false; });
@@ -69,12 +69,12 @@ const betaOn = () => (S.room?.settings?.beta ? S.B : null);
 
 async function init() {
   if (params.has('spin')) {
-    const m = await import('./spinlab.js?v=46');
+    const m = await import('./spinlab.js?v=47');
     m.runSpinLab({ esc });
     return;
   }
   if (params.has('story')) {
-    const m = await import('./story.js?v=46');
+    const m = await import('./story.js?v=47');
     m.runStory({ esc, ROSTER: E.ROSTER, shrinkUrl, toast: (t) => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); } });
     return;
   }
@@ -87,7 +87,7 @@ async function init() {
     if (DEMO) { localStorage.setItem('mh-demo-uid', S.uid); await setupDemo(); }
     if (params.get('album')) { render(); setInterval(loop, 500); return openAlbum(params.get('album').toUpperCase()); }
     if (params.get('reel')) {
-      const code = params.get('reel').toUpperCase(), m = await import('./beta.js?v=46');
+      const code = params.get('reel').toUpperCase(), m = await import('./beta.js?v=47');
       const rd = await S.db.get(`rooms/${code}/round`).catch(() => null);
       render();
       return m.openReel(S.db, code, () => { location.href = location.pathname; }, !!rd && ['hide', 'seek'].includes(E.effectivePhase(rd, now())) && now() < (rd.endsAt || 0) + 120000);
@@ -151,6 +151,8 @@ function onRoom() {
   }, 2000);
 }
 
+// round ended, or you got caught: put away the camera, spinner, clone map and any half-done "who?" list
+function clearRoundScreens() { PU.closeRoundLayer(); S.B?.closeIdle(); S.userModal = null; renderModal(true); }
 function loop() {
   if (!S.room) { updateClocks(); return; }
   const ph = phase();
@@ -162,10 +164,13 @@ function loop() {
     S.prevPhase = ph; S.prevN = n;
     if (roundOn() && S.album) { S.album = null; renderAlbum(); } // the album closes when a round starts
     if (roundOn()) { S.snd = null; FX.stopSound(); }
+    if (ph === 'over') clearRoundScreens();
     render();
   }
   // screen stays on during rounds, and after one until everybody's back at the start
   if (roundOn() || backInfo()) { if (!S.wake && Date.now() - (S.wakeTry || 0) > 5000) { S.wakeTry = Date.now(); keepAwake(); } } else if (S.wake) letSleep();
+  const stNow = myState()?.status || '';
+  if (stNow !== S.prevSt) { if (['jail', 'out'].includes(stNow) && S.prevSt) clearRoundScreens(); S.prevSt = stNow; }
   // catch reminder buzz at 15 s
   const c = S.room.catches?.[S.pid];
   if (c?.status === 'pending') {
@@ -179,7 +184,7 @@ function loop() {
   locWatchdog(); reportReady();
   document.querySelectorAll('[data-jaildist]').forEach((el) => { el.textContent = jailDist(); });
   try { PU.perkLoop(st); } catch (e) { console.error(e); }
-  try { PU.gasTick(); backTick(); } catch (e) { console.error(e); }
+  try { PU.gasTick(); backTick(); PU.tickReel(); } catch (e) { console.error(e); }
   try { checkFallen(); } catch (e) { console.error(e); }
   if (S.loc && Date.now() - (S.zoneT || 0) > 2000) {
     S.zoneT = Date.now();
@@ -187,7 +192,7 @@ function loop() {
     if (z !== S.zone) { S.zone = z; render(); }
   }
   const sig = JSON.stringify([P.activeEffects(S.room, now()).map(([k, e]) => k + (e.frozenAt ? 'f' : '') + (now() >= (e.revealAt || 0) ? 'r' : '')),
-    P.jailLock(S.room, now())?.until || 0, S.room.perks?.[S.pid]?.held || '', P.spinBlock(S.room, S.pid, now()) === '', iAmAtJail(), backInfo()?.k || '', betaOn() ? P.rerollInfo(S.room, S.pid, now()).why : '', PU.campClock(st), S.campWarn?.k || '',
+    P.jailLock(S.room, now())?.until || 0, S.room.perks?.[S.pid]?.held || '', P.spinBlock(S.room, S.pid, now()) === '', iAmAtJail(), backInfo()?.k || '', betaOn() ? P.rerollInfo(S.room, S.pid, now()).why : '', st?.status === 'jail' && !P.pokeReady(S.room, S.pid, now()), PU.campClock(st), S.campWarn?.k || '',
     ['hide', 'seek'].includes(ph) || DEMO ? '' : JSON.stringify([E.notReady(S.room, now()), myMissing()])]);
   if (sig !== S.effSig) { S.effSig = sig; render(); }
   if (S.room.settings?.perks && ph === 'seek' && !S.detPre) { S.detPre = 1; PU.preloadDetector(); }
@@ -765,7 +770,8 @@ function renderModal(force) {
     if (key.startsWith('catch') && key !== S.modalKey) beep(3, 1100);
     if (key.startsWith('rescue') && key !== S.modalKey) beep(2, 990);
     if (em && key === em.key && key !== S.modalKey && em.onShow) em.onShow();
-    $modal.className = em && key === em.key && em.cls ? em.cls : '';
+    // questions and alarms go over an open camera or chat, menus and the tutorial don't
+    $modal.className = [em && key === em.key && em.cls, (em && key === em.key) || /^(catch|claim|rescue)/.test(key) ? 'top' : ''].filter(Boolean).join(' ');
     if (em && key === em.key && em.min) $modal.dataset.min = em.min; else delete $modal.dataset.min;
     if (key.startsWith('catch') && key !== S.modalKey) FX.play('alarm');
     S.modalKey = key; $modal.innerHTML = html; $modal.hidden = false; updateClocks(); PU.updateCompass();

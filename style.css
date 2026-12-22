@@ -216,3 +216,4 @@ body.touring .pf-foot{bottom:130px}
 .reel-bar{position:absolute;left:0;right:0;top:0;height:5px;background:rgba(255,255,255,.18)}.reel-bar i{display:block;height:100%;width:0;background:var(--gold);transition:width .3s}
 .reel-x{position:absolute;top:calc(env(safe-area-inset-top) + 14px);right:14px;width:48px;height:48px;border:0;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;font-size:20px;cursor:pointer}
 .reel-save{position:absolute;top:calc(env(safe-area-inset-top) + 14px);left:14px;height:48px;padding:0 18px;display:flex;align-items:center;border-radius:24px;background:rgba(0,0,0,.55);color:#fff;font-weight:700;font-size:14px;text-decoration:none}.reel-save[hidden]{display:none}
+#modal.top{z-index:34}
