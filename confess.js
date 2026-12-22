@@ -1,70 +1,60 @@
-// Confession Cam prompts, in the style of the ones Javi's friend wrote (hers are marked with *).
-// 50 questions + dares. Short, about the game, and mostly about roasting your friends.
+// Confession Cam questions. Rule (Javi, Dec 21): the question has to be clear right away, so nobody wonders what it's asking.
+// Either name a friend or tell on yourself. No acting, no "describe", no "pretend". * = from Javi's friend.
 export const Q = {
   hider: [
-    'Rate your hiding spot 1 out of 10 and defend it', // *
-    'Who\'s getting caught before you?',
-    'Who would you sell out to stay free?',
-    'What\'s your escape plan if a seeker shows up right now?',
-    'How scared are you right now, 1 out of 10? Be honest',
-    'Sell us your hiding spot like a real estate agent',
-    'What\'s the dumbest thing you\'ve heard while hiding?',
+    'Rate your hiding spot 1 out of 10', // *
     'Which seeker are you most scared of?',
-    'Where would you hide if you had zero shame?',
-    'Whisper your last words, just in case',
-    'Rank the seekers from scariest to least scary',
-    'What\'s most likely to give you away right now?',
+    'Who\'s getting caught next?',
+    'What\'s the creepiest thing you\'ve heard out here?',
+    'Who would you snitch on to stay free?',
   ],
   seeker: [
     'Who are you hunting first?', // *
-    'Who\'s the easiest person to catch tonight?',
-    'Describe your hunting style in 3 words',
-    'Which hider talks the most trash? Answer them right now',
-    'Who\'s out here secretly scared of the dark?',
-    'Give the hiders your best villain speech',
-    'Which seeker is carrying the team, and who\'s just going for a walk?',
-    'Where\'s the first place you\'d check for your best friend?',
-    'If you catch nobody this round, what\'s your excuse?',
-    'Rate the other seekers 1 out of 10',
-    'Which hider are you saving for last?',
-    'Talk to the hiders like they can hear you',
+    'Who\'s the easiest person to catch?',
+    'Who do you want to catch the most?',
+    'Who talks the most trash?',
+    'Which seeker is the laziest?',
   ],
   anyone: [
     'Who\'s the worst hider?', // *
-    'Who\'s most likely to trip over nothing tonight?',
-    'Who\'s the loudest person in this park?',
-    'If this was a horror movie, who goes first?',
-    'Who would fake an injury to win this?',
-    'Who\'s taking this game way too seriously?',
-    'Who\'s cheating? Show us your evidence',
-    'Who\'s most likely to get lost walking back to the play structure?',
-    'Give your last perk a one-star review',
-    'Who\'s the MVP tonight, and why is it you?',
-    'Which two people here would be the worst team?',
-    'Who should be in charge of absolutely nothing tonight?',
+    'Who here is the worst driver?',
+    'Who here dies first in a zombie movie?',
+    'Who here can\'t keep a secret?',
+    'Who here is always late?',
+    'Who here takes forever to text back?',
+    'Who here would you never let cook for you?',
+    'Who here would you call if you got arrested?',
+    'What\'s the last lie you told?',
+    'What\'s the most embarrassing thing you did this year?',
+    'What\'s the worst haircut you ever had?',
+    'What\'s the worst gift you ever got?',
+    'What\'s the dumbest thing you ever bought?',
+    'What\'s the grossest thing you ever ate?',
+    'What\'s the pettiest thing you ever did?',
+    'What\'s the dumbest thing you did for a crush?',
+    'What\'s your weirdest habit?',
+    'What\'s your dumbest fear?',
+    'What song do you secretly love?',
+    'What did you get away with as a kid?',
   ],
   jail: [
     'Who do you blame for this?', // *
-    'Plead your case', // *
-    'Tell us exactly how you got caught',
-    'Give this jail a Yelp review',
-    'Which teammate is NOT coming to save you?',
-    'Beg for your freedom. Make it dramatic',
-    'Who should be in here instead of you?',
-    'Make your one phone call',
-    'Talk trash to the seeker who caught you',
-    'Apologize to your team',
+    'Why should we let you out?', // * (was "Plead your case")
+    'How did you get caught?',
+    'Which teammate won\'t come save you?',
+    'Who should be in jail instead of you?',
+    'Talk trash to the person who caught you',
+    'Who would you snitch on to get out?',
+    'Who\'s getting caught next?',
+    'What did you always get in trouble for as a kid?',
     'What are you doing first when you get out?',
-    'What did you do to deserve this?',
-    'Who do you think snitched on you?',
-    'Rate your chances of getting out 1 out of 10',
   ],
 };
-// `loud` dares never go to someone who's hiding
+// hiders never get a loud one
 export const DARES = {
-  hider: ['Do a slow motion evil laugh, on mute', 'Whisper a Christmas song for 20 seconds', 'Act out getting caught, in slow motion', 'Give a weather report, but whisper it', 'Do your best impression of a tree'],
-  seeker: ['Do a slow motion evil laugh', 'Sing a Christmas song for 20 seconds', 'Do an impression of someone here. Don\'t say who', 'Give yourself a movie trailer voice-over', 'Do your best action movie walk'],
-  jail: ['Sing Jingle Bells REALLY loud', 'Sing a Christmas song for 20 seconds', 'Do a slow motion evil laugh', 'Cry for the judge like you\'re winning an Oscar', 'Do a prison workout'],
+  hider: ['Whisper Jingle Bells', 'Make your ugliest face for 10 seconds', 'Fake cry with no sound', 'Copy someone here with no talking. We\'ll guess who', 'Do an evil laugh with no sound'],
+  seeker: ['Sing Jingle Bells', 'Do your best evil laugh', 'Show us your best dance move', 'Do an impression of someone here. We\'ll guess who', 'Talk like Santa for 10 seconds'],
+  jail: ['Sing Jingle Bells REALLY loud', 'Fake cry for 10 seconds', 'Do 10 push-ups', 'Beg to get out', 'Do an impression of the person who caught you'],
 };
 export const QCOUNT = Object.values(Q).reduce((a, l) => a + l.length, 0);
 
@@ -83,6 +73,6 @@ function draw(list, key) {
 // role: 'hider' | 'seeker' (re-rolls) | 'jail'. Those are the only two times there's a video.
 export function question(role) {
   if (role === 'jail') return draw(Q.jail, 'jail');
-  return Math.random() < 0.6 ? draw(Q[role], role) : draw(Q.anyone, 'anyone');
+  return Math.random() < 0.3 ? draw(Q[role], role) : draw(Q.anyone, 'anyone');
 }
 export const dare = (role) => draw(DARES[role] || DARES.seeker, 'd-' + role);

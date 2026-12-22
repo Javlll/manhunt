@@ -1,8 +1,8 @@
 // Videos: Confession Cam -> re-roll the perk you're holding, or plead your way out of jail. Plus the highlight reel.
 // On in every room unless the host switches Videos off.
-import * as P from './perks.js?v=50';
-import * as FX from './fx.js?v=50';
-import { question, dare } from './confess.js?v=50';
+import * as P from './perks.js?v=51';
+import * as FX from './fx.js?v=51';
+import { question, dare } from './confess.js?v=51';
 
 let C; // { S, esc, nameOf, now, render, toast, beep, phase, isHost, showReel, faceDetector, micResult }
 // full quality (1080p) turns on once video storage is set up for the project: rooms/SETTINGS/hdVideo = true.
@@ -92,11 +92,14 @@ export function freedomWheel() {
 const MIMES = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'];
 // the question slide closes when the round ends. A video you're already recording doesn't, so nobody loses one
 let idle = null, open = null;
+// one redo per video. Backing out and coming back doesn't give you another one
+const redone = new Set();
 export function closeAll() { const f = open; open = null; idle = null; if (f) f(); }
 export function closeIdle() { const f = idle; idle = null; if (f) f(); }
 function confess({ role, kind, title, onDone }) {
   const S = C.S, L = $L(), esc = C.esc, round = S.room?.round?.n || 0;
   const opt = { question: question(role), dare: null };
+  const rk = `${S.code}/${round}/${kind}`; if (C.demo) redone.delete(rk);
   let type = 'question', stream = null, rec = null, tick = null, url = null, dead = false;
   const stopCam = () => { clearInterval(tick); stream?.getTracks().forEach((t) => t.stop()); stream = null; };
   const close = () => { dead = true; idle = null; open = null; stopCam(); if (url) URL.revokeObjectURL(url); L.onclick = null; L.hidden = true; L.innerHTML = ''; L.classList.remove('ringlight'); C.render(); };
@@ -108,7 +111,7 @@ function confess({ role, kind, title, onDone }) {
     L.hidden = false; L.classList.remove('ringlight');
     L.innerHTML = `<div class="card" style="text-align:center;border-color:var(--gold)">${head}<p class="label">${title} · ${type === 'dare' ? 'DARE' : 'QUESTION'}</p>
       <p class="big face-txt">${esc(opt[type])}</p>
-      <p class="soft">Record yourself, face in it, 1 minute max. Nobody sees it until the highlight reel.</p>
+      <p class="soft">${type === 'dare' ? 'Do it' : 'Answer it'} on video${kind === 'jail' ? ', then you spin to get out' : ' and you get a new perk'}. 1 minute max. Nobody sees it until the end of the night.</p>
       <button class="btn" data-cc="cam">OPEN THE CAMERA</button>
       <button class="btn ghost sm" data-cc="swap">${type === 'dare' ? 'BACK TO THE QUESTION' : 'GIVE ME A DARE INSTEAD'}</button><button class="link" data-cc="cancel">Never mind</button></div>`;
   }
@@ -174,11 +177,12 @@ function confess({ role, kind, title, onDone }) {
     L.innerHTML = `<div class="card" style="text-align:center">${head}<p class="facebar">${esc(opt[type])}</p>
       <video playsinline muted autoplay loop class="cc-video" src="${url}"></video>
       ${noFace ? '<p class="soft" style="color:var(--gold)">We didn\'t see your face in that one.</p>' : '<p class="muted">Muted here so you don\'t give yourself away.</p>'}
-      <div class="grid2"><button class="btn ghost" data-cc="again">DO IT OVER</button><button class="btn mint" data-cc="use">USE IT</button></div></div>`;
+      ${redone.has(rk) ? '<p class="soft" style="margin:0">That was your one redo. This one counts.</p><button class="btn mint" data-cc="use">USE IT</button>'
+    : '<div class="grid2"><button class="btn ghost" data-cc="again">REDO ONCE</button><button class="btn mint" data-cc="use">USE IT</button></div>'}</div>`;
     review.done = async () => {
       const id = 'c' + C.now().toString(36) + Math.random().toString(36).slice(2, 7);
       await keep({ id, code: S.code, blob, meta: { by: S.pid, name: C.nameOf(S.pid), role, round, kind, type, q: opt[type], t: C.now(), dur: Math.round(dur * 10) / 10, mime: blob.type || 'video/mp4', size: blob.size, ...(hd ? { hd: true } : {}) } });
-      close(); flush(); await onDone();
+      redone.delete(rk); close(); flush(); await onDone();
     };
   }
   L.onclick = async (ev) => {
@@ -189,7 +193,7 @@ function confess({ role, kind, title, onDone }) {
     if (a === 'cam') cam();
     if (a === 'rec') record();
     if (a === 'stop' && rec?.state === 'recording') rec.stop();
-    if (a === 'again') { if (url) { URL.revokeObjectURL(url); url = null; } cam(); }
+    if (a === 'again') { if (redone.has(rk)) return; redone.add(rk); if (url) { URL.revokeObjectURL(url); url = null; } cam(); }
     if (a === 'use') { b.disabled = true; b.textContent = 'SAVING...'; await review.done(); }
   };
   slide();
