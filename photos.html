@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#2f7f52">
+<title>Manhunt night photos</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&display=swap" rel="stylesheet">
+<style>
+@font-face { font-family: Stamp; src: url(https://cdn.jsdelivr.net/npm/dseg@0.46.0/fonts/DSEG7-Classic/DSEG7Classic-Bold.woff2) format('woff2'); font-display: swap; }
+:root { --grass: #2f7f52; --deep: #1c5636; --paper: #ffffff; --ink: #14291d; --stamp: #ff7a1a; --snow: #e4f1e8; }
+* { box-sizing: border-box; }
+html { background: var(--grass); -webkit-text-size-adjust: 100%; }
+body { margin: 0; color: var(--paper); font: 500 17px/1.4 'Bricolage Grotesque', system-ui, sans-serif; padding: env(safe-area-inset-top) 0 calc(40px + env(safe-area-inset-bottom)); }
+button, a { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+[hidden] { display: none !important; }
+.wrap { max-width: 1080px; margin: 0 auto; }
+
+.top { padding: 30px 18px 18px; }
+h1 { font-weight: 800; font-size: clamp(46px, 14vw, 92px); line-height: .92; letter-spacing: -.035em; margin: 0 0 12px; }
+.top p { margin: 0; max-width: 34em; color: var(--snow); }
+.play { display: inline-flex; align-items: center; gap: 12px; margin-top: 18px; padding: 14px 22px 14px 18px; border: 0; border-radius: 6px; background: var(--paper); color: var(--ink); font-weight: 700; font-size: 18px; cursor: pointer; }
+.play:active { transform: translateY(1px); }
+.play i { width: 0; height: 0; border-left: 15px solid var(--stamp); border-top: 9px solid transparent; border-bottom: 9px solid transparent; }
+
+.bar { position: sticky; top: 0; z-index: 5; background: var(--grass); padding: 8px 0 10px; }
+.faces { display: flex; gap: 14px; overflow-x: auto; padding: 4px 18px 8px; scrollbar-width: none; }
+.faces::-webkit-scrollbar { display: none; }
+.face { flex: none; width: 66px; padding: 0; border: 0; background: none; text-align: center; font-size: 13px; line-height: 1.15; cursor: pointer; color: var(--snow); }
+.face span { display: grid; place-items: center; width: 62px; height: 62px; margin: 0 auto 5px; border-radius: 50%; overflow: hidden; background: var(--deep); box-shadow: 0 0 0 2px rgba(255,255,255,.35); font-weight: 800; font-size: 20px; color: #fff; }
+.face img { width: 100%; height: 100%; object-fit: cover; }
+.face[aria-pressed=true] { color: #fff; font-weight: 700; }
+.face[aria-pressed=true] span { box-shadow: 0 0 0 4px var(--stamp); }
+.kinds { display: flex; gap: 22px; padding: 2px 18px 0; }
+.kinds button { border: 0; background: none; padding: 6px 0; font-size: 17px; color: var(--snow); cursor: pointer; border-bottom: 3px solid transparent; }
+.kinds [aria-pressed=true] { color: #fff; font-weight: 700; border-color: #fff; }
+
+h2 { font-weight: 700; font-size: 24px; letter-spacing: -.01em; margin: 26px 18px 12px; }
+.grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; padding: 0 12px; grid-auto-flow: dense; }
+@media (min-width: 620px) { .grid { grid-template-columns: repeat(4, 1fr); gap: 14px; padding: 0 18px; } }
+@media (min-width: 900px) { .grid { grid-template-columns: repeat(5, 1fr); } }
+.print { position: relative; display: block; width: 100%; padding: 6px; border: 0; border-radius: 2px; background: var(--paper); cursor: pointer; aspect-ratio: 1; overflow: hidden; }
+.print.vid { grid-row: span 2; aspect-ratio: 1 / 2; align-self: stretch; }
+.print img, .print video { display: block; width: 100%; height: 100%; object-fit: cover; background: var(--deep); pointer-events: none; }
+.print.vid video { position: absolute; inset: 6px; width: calc(100% - 12px); height: calc(100% - 12px); }
+.stamp { font-family: Stamp, monospace; color: var(--stamp); font-size: 12px; letter-spacing: .04em; text-shadow: 0 0 5px rgba(255,90,0,.75), 0 0 1px rgba(80,20,0,.9); }
+.print .stamp { position: absolute; right: 13px; bottom: 14px; }
+.tri { position: absolute; left: 14px; bottom: 13px; width: 0; height: 0; border-left: 15px solid #fff; border-top: 9px solid transparent; border-bottom: 9px solid transparent; filter: drop-shadow(0 0 3px rgba(0,0,0,.7)); }
+.print .q { position: absolute; left: 6px; right: 6px; top: 6px; padding: 9px 10px 22px; text-align: left; font-weight: 700; font-size: 15px; line-height: 1.2; color: #fff; background: linear-gradient(rgba(0,0,0,.62), transparent); }
+
+.note { padding: 60px 24px; max-width: 30em; font-size: 19px; }
+.foot { margin: 44px 18px 0; color: var(--snow); max-width: 34em; }
+
+.view { position: fixed; inset: 0; z-index: 20; background: #0f2a1b; display: flex; flex-direction: column; padding: calc(8px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom)); overscroll-behavior: contain; }
+.vtop { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; }
+.vtop b { font-weight: 700; }
+.vtop button { border: 0; background: none; padding: 10px 6px; font-weight: 700; cursor: pointer; }
+.stage { flex: 1; min-height: 0; display: grid; place-items: center; }
+.frame { position: relative; background: #fff; padding: 8px; border-radius: 2px; max-width: 100%; max-height: 100%; display: flex; }
+.frame img { display: block; width: min(calc(100vw - 40px), calc(100dvh - 270px), 700px); aspect-ratio: 1; object-fit: cover; }
+.frame video { display: block; max-width: calc(100vw - 40px); height: min(calc(100dvh - 290px), 820px); aspect-ratio: 9 / 16; object-fit: contain; background: #000; }
+.frame .stamp { position: absolute; right: 20px; bottom: 20px; font-size: 17px; }
+.frame.isvid .stamp { display: none; }
+.cap { text-align: center; padding: 14px 6px 10px; min-height: 74px; }
+.cap b { display: block; font-size: 20px; line-height: 1.2; }
+.cap span { color: var(--snow); }
+.acts { display: grid; grid-template-columns: 1fr 1.4fr 1fr; gap: 10px; max-width: 520px; width: 100%; margin: 0 auto; }
+.acts > * { display: grid; place-items: center; min-height: 50px; border: 0; border-radius: 6px; background: var(--grass); font-weight: 700; text-decoration: none; cursor: pointer; text-align: center; }
+.acts .save { background: #fff; color: var(--ink); }
+.hint { text-align: center; color: var(--snow); font-size: 15px; margin: 10px 0 0; }
+@media (prefers-reduced-motion: no-preference) { .frame { animation: pop .16s ease-out; } @keyframes pop { from { transform: scale(.97); } } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>Manhunt night</h1>
+    <p id="sub">Getting the photos and videos…</p>
+    <button class="play" id="playall" hidden><i></i><span></span></button>
+  </header>
+  <nav class="bar" id="bar" hidden>
+    <div class="faces" id="faces"></div>
+    <div class="kinds" id="kinds">
+      <button data-kind="all" aria-pressed="true">Everything</button>
+      <button data-kind="photo" aria-pressed="false">Photos</button>
+      <button data-kind="video" aria-pressed="false">Videos</button>
+    </div>
+  </nav>
+  <main id="main"></main>
+  <p class="foot" id="foot" hidden>Tap one to open it, then Save to keep it. Want one taken down? Text Javi.</p>
+</div>
+
+<div class="view" id="view" role="dialog" aria-modal="true" aria-label="Photo viewer" hidden>
+  <div class="vtop"><b id="count"></b><button id="close">Close</button></div>
+  <div class="stage" id="stage"></div>
+  <div class="cap" id="cap"></div>
+  <div class="acts"><button id="prev">Back</button><span id="saveslot" style="background:none;display:block;width:100%"></span><button id="next">Next</button></div>
+  <p class="hint" id="hint" hidden></p>
+</div>
+
+<script type="module">
+// Only the party: Dec 23, 3 PM to Dec 24, 6 AM. Older test photos in the same room stay out.
+const FROM = Date.parse('2026-12-23T15:00:00-08:00'), TO = Date.parse('2026-12-24T06:00:00-08:00');
+const $ = (id) => document.getElementById(id);
+const code = decodeURIComponent(location.hash.slice(1)).trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+const time = (t) => new Date(t).toLocaleTimeString('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', minute: '2-digit' });
+const stamp = (t) => time(t).replace(/\s?[AP]M/i, '');
+const roundName = (r) => (r ? `Round ${r}` : 'Before the game');
+const say = (t) => { $('sub').textContent = ''; const p = document.createElement('p'); p.className = 'note'; p.textContent = t; $('main').replaceChildren(p); };
+let db, items = [], shown = [], who = '', kind = 'all', at = -1, playingAll = false;
+const urls = new Map();
+const urlOf = (it) => { if (!urls.has(it.k)) urls.set(it.k, db.files.url(it.path).catch((e) => { urls.delete(it.k); throw e; })); return urls.get(it.k); };
+
+const seen = new IntersectionObserver((es) => es.forEach(async (e) => {
+  const v = e.target; if (!e.isIntersecting || v.src) return;
+  try { v.src = `${await urlOf(v._it)}#t=0.6`; } catch (x) { /* it still opens when tapped */ }
+}), { rootMargin: '500px' });
+
+function tile(it) {
+  const b = document.createElement('button'); b.className = 'print' + (it.video ? ' vid' : '');
+  b.setAttribute('aria-label', `${it.video ? 'Video' : 'Photo'} by ${it.name}, ${time(it.t)}`);
+  if (it.video) {
+    const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'metadata'; v._it = it; seen.observe(v);
+    const q = document.createElement('span'); q.className = 'q'; q.textContent = `${it.name}: ${it.q || 'video'}`;
+    const tr = document.createElement('span'); tr.className = 'tri'; b.append(v, q, tr);
+  } else { const im = document.createElement('img'); im.loading = 'lazy'; im.decoding = 'async'; im.alt = ''; im.src = it.img; b.append(im); }
+  const s = document.createElement('span'); s.className = 'stamp'; s.textContent = stamp(it.t); b.append(s);
+  b.onclick = () => { playingAll = false; open(shown.indexOf(it)); };
+  return b;
+}
+function draw() {
+  shown = items.filter((x) => (!who || x.name === who) && (kind === 'all' || (kind === 'video') === x.video));
+  const out = [];
+  for (const r of [...new Set(shown.map((x) => x.round || 0))].sort((a, b) => a - b)) {
+    const h = document.createElement('h2'); h.textContent = roundName(r);
+    const g = document.createElement('div'); g.className = 'grid'; g.append(...shown.filter((x) => (x.round || 0) === r).map(tile)); out.push(h, g);
+  }
+  if (!out.length) say(`${who} didn't make any ${kind === 'video' ? 'videos' : 'photos'}. Pick someone else.`); else $('main').replaceChildren(...out);
+  document.querySelectorAll('.face').forEach((b) => b.setAttribute('aria-pressed', b.dataset.who === who));
+  document.querySelectorAll('#kinds button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.kind === kind));
+}
+function faces() {
+  const names = [...new Set(items.map((x) => x.name))].sort((a, b) => a.localeCompare(b));
+  const mk = (name, label, img) => { const b = document.createElement('button'); b.className = 'face'; b.dataset.who = name; const s = document.createElement('span'); if (img) { const i = document.createElement('img'); i.src = img; i.alt = ''; s.append(i); } else s.textContent = 'All'; b.append(s, label); b.onclick = () => { who = name; draw(); toTop(); }; return b; };
+  $('faces').replaceChildren(mk('', 'Everyone'), ...names.map((n) => { const mine = items.filter((x) => x.name === n && !x.video); return mk(n, n, (mine.filter((x) => x.kind === 'profile').pop() || mine[0])?.img); }));
+}
+
+const toTop = () => scrollTo({ top: document.querySelector('.top').offsetHeight }); // the bar itself moves with the page, so measure the part above it
+let savedY = 0;
+async function open(i) {
+  if (i < 0 || i >= shown.length) { if (playingAll) shut(); return; }
+  if ($('view').hidden) { savedY = scrollY; $('view').hidden = false; document.documentElement.style.overflow = 'hidden'; history.pushState({ v: 1 }, ''); $('close').focus({ preventScroll: true }); }
+  at = i; const it = shown[i];
+  $('count').textContent = `${i + 1} of ${shown.length}`; $('prev').disabled = i === 0; $('next').disabled = i === shown.length - 1;
+  $('prev').style.opacity = i === 0 ? .4 : 1; $('next').style.opacity = i === shown.length - 1 ? .4 : 1;
+  const cap = $('cap'), b = document.createElement('b'), s = document.createElement('span');
+  const ask = it.video ? it.q : it.face; b.textContent = ask || it.name; s.textContent = `${ask ? it.name + ', ' : ''}${roundName(it.round).replace(/^[RB]/, (c) => c.toLowerCase())}, ${time(it.t)}`; cap.replaceChildren(b, s);
+  const f = document.createElement('div'); f.className = 'frame' + (it.video ? ' isvid' : ''); const st = document.createElement('span'); st.className = 'stamp'; st.textContent = stamp(it.t);
+  $('stage').querySelector('video')?.pause(); $('hint').hidden = true;
+  if (!it.video) {
+    const im = document.createElement('img'); im.src = it.img; im.alt = `Photo by ${it.name}`; f.append(im, st); $('stage').replaceChildren(f);
+    const sv = document.createElement('button'); sv.className = 'save'; sv.textContent = 'Save'; sv.style.cssText = 'width:100%;min-height:50px;border:0;border-radius:6px;background:#fff;color:#14291d;font-weight:700'; sv.onclick = () => savePhoto(it); $('saveslot').replaceChildren(sv);
+  } else {
+    const v = document.createElement('video'); v.controls = true; v.playsInline = true; v.preload = 'auto'; f.append(v, st); $('stage').replaceChildren(f); $('saveslot').replaceChildren();
+    v.onended = () => { if (playingAll && at === i) open(i + 1); };
+    try {
+      const u = await urlOf(it); if (at !== i || $('view').hidden) return;
+      v.src = u; v.play().catch(() => {});
+      const a = document.createElement('a'); a.className = 'save'; a.href = u; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Save'; a.style.cssText = 'width:100%;display:grid;place-items:center;min-height:50px;border-radius:6px;background:#fff;color:#14291d;font-weight:700;text-decoration:none'; $('saveslot').replaceChildren(a);
+      $('hint').textContent = 'Save opens the video by itself. Then use Share, Save Video.'; $('hint').hidden = false;
+    } catch (e) { $('hint').textContent = 'This video didn\'t load. Check your signal, then tap Back and Next.'; $('hint').hidden = false; }
+    const up = shown[i + 1]; if (up?.video) urlOf(up).catch(() => {});
+  }
+}
+function hide() { $('stage').querySelector('video')?.pause(); $('stage').replaceChildren(); $('view').hidden = true; document.documentElement.style.overflow = ''; at = -1; if (playingAll) { playingAll = false; draw(); } scrollTo(0, savedY); }
+function shut() { if (!$('view').hidden) history.back(); }
+addEventListener('popstate', () => { if (!$('view').hidden) hide(); });
+async function savePhoto(it) {
+  const name = `manhunt ${it.name} ${stamp(it.t).replace(':', '-')}.jpg`;
+  const bin = atob(it.img.split(',')[1]), u8 = Uint8Array.from(bin, (c) => c.charCodeAt(0)), file = new File([u8], name, { type: it.img.slice(5, it.img.indexOf(';')) || 'image/jpeg' });
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); } catch (e) { /* they closed it */ } return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+$('close').onclick = shut; $('prev').onclick = () => open(at - 1 < 0 ? 0 : at - 1); $('next').onclick = () => { if (at < shown.length - 1) open(at + 1); };
+$('kinds').onclick = (e) => { const b = e.target.closest('[data-kind]'); if (b) { kind = b.dataset.kind; draw(); toTop(); } };
+$('playall').onclick = () => { shown = items.filter((x) => x.video); playingAll = true; open(0); };
+addEventListener('keydown', (e) => { if ($('view').hidden) return; if (e.key === 'Escape') shut(); if (e.key === 'ArrowRight') $('next').click(); if (e.key === 'ArrowLeft') $('prev').click(); });
+let x0 = null, y0 = 0;
+$('stage').addEventListener('touchstart', (e) => { x0 = e.touches.length === 1 ? e.touches[0].clientX : null; y0 = e.touches[0].clientY; }, { passive: true });
+$('stage').addEventListener('touchend', (e) => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0; x0 = null; if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) (dx < 0 ? $('next') : $('prev')).click(); }, { passive: true });
+
+(async () => {
+  if (!code) { say('This link is missing its last part. Ask Javi to send you the whole link.'); return; }
+  try {
+    const [{ firebaseDB }, { firebaseConfig }] = await Promise.all([import('./db.js?v=57'), import('./firebase-config.js?v=57')]);
+    db = await firebaseDB(firebaseConfig);
+    const [ph, cl] = await Promise.all([db.get(`photos/${code}`), db.get(`rooms/${code}clip/meta`)]);
+    const night = (o, video) => Object.entries(o || {}).map(([k, v]) => ({ ...v, k, video })).filter((x) => x.t >= FROM && x.t <= TO && (video ? x.path : x.img));
+    items = [...night(ph, false), ...night(cl, true)].sort((a, b) => a.t - b.t);
+    const played = new Set(items.filter((x) => x.round).map((x) => x.name)); // a name tapped by mistake never played a round
+    if (played.size) items = items.filter((x) => played.has(x.name));
+  } catch (e) { say('The photos didn\'t load. Check your signal and reload the page.'); return; }
+  if (!items.length) { say('No photos here. Check that you have the whole link from Javi.'); return; }
+  const vids = items.filter((x) => x.video), mins = Math.max(1, Math.round(vids.reduce((a, x) => a + (x.dur || 0), 0) / 60));
+  $('sub').textContent = `December 23 at Joinville Park. ${items.length - vids.length} photos and ${vids.length} videos.`;
+  if (vids.length) { $('playall').hidden = false; $('playall').querySelector('span').textContent = `Play all ${vids.length} videos (${mins} min)`; }
+  faces(); $('bar').hidden = false; $('foot').hidden = false; draw();
+})();
+</script>
+</body>
+</html>
