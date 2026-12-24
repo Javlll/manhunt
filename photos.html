@@ -30,9 +30,9 @@ h1 { font-weight: 800; font-size: clamp(46px, 14vw, 92px); line-height: .92; let
 .bar { position: sticky; top: 0; z-index: 5; background: var(--grass); padding: 8px 0 10px; }
 .faces { display: flex; gap: 14px; overflow-x: auto; padding: 4px 18px 8px; scrollbar-width: none; }
 .faces::-webkit-scrollbar { display: none; }
-.face { flex: none; width: 66px; padding: 0; border: 0; background: none; text-align: center; font-size: 13px; line-height: 1.15; cursor: pointer; color: var(--snow); }
-.face span { display: grid; place-items: center; width: 62px; height: 62px; margin: 0 auto 5px; border-radius: 50%; overflow: hidden; background: var(--deep); box-shadow: 0 0 0 2px rgba(255,255,255,.35); font-weight: 800; font-size: 20px; color: #fff; }
-.face img { width: 100%; height: 100%; object-fit: cover; }
+.face { flex: none; width: 66px; padding: 0; border: 0; background: none; text-align: center; align-self: flex-start; font-size: 13px; line-height: 1.15; cursor: pointer; color: var(--snow); }
+.face span { position: relative; display: grid; place-items: center; width: 62px; height: 62px; margin: 0 auto 5px; border-radius: 50%; overflow: hidden; background: var(--deep); box-shadow: 0 0 0 2px rgba(255,255,255,.35); font-weight: 800; font-size: 20px; color: #fff; }
+.face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .face[aria-pressed=true] { color: #fff; font-weight: 700; }
 .face[aria-pressed=true] span { box-shadow: 0 0 0 4px var(--stamp); }
 .kinds { display: flex; gap: 22px; padding: 2px 18px 0; }
@@ -143,10 +143,16 @@ function draw() {
   document.querySelectorAll('.face').forEach((b) => b.setAttribute('aria-pressed', b.dataset.who === who));
   document.querySelectorAll('#kinds button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.kind === kind));
 }
-function faces() {
+// how bright a photo is, so nobody's circle ends up being a black square
+const light = (src) => new Promise((res) => { const i = new Image(); i.onerror = () => res(0); i.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 12; const x = c.getContext('2d'); x.drawImage(i, 0, 0, 12, 12); const d = x.getImageData(0, 0, 12, 12).data; let n = 0; for (let k = 0; k < d.length; k += 4) n += d[k] + d[k + 1] + d[k + 2]; res(n); }; i.src = src; });
+async function faces() {
   const names = [...new Set(items.map((x) => x.name))].sort((a, b) => a.localeCompare(b));
   const mk = (name, label, img) => { const b = document.createElement('button'); b.className = 'face'; b.dataset.who = name; const s = document.createElement('span'); if (img) { const i = document.createElement('img'); i.src = img; i.alt = ''; s.append(i); } else s.textContent = 'All'; b.append(s, label); b.onclick = () => { who = name; draw(); toTop(); }; return b; };
-  $('faces').replaceChildren(mk('', 'Everyone'), ...names.map((n) => { const mine = items.filter((x) => x.name === n && !x.video); return mk(n, n, (mine.filter((x) => x.kind === 'profile').pop() || mine[0])?.img); }));
+  const pick = await Promise.all(names.map(async (n) => {
+    const mine = items.filter((x) => x.name === n && !x.video), prof = mine.filter((x) => x.kind === 'profile').pop(); if (prof || !mine.length) return prof?.img;
+    const l = await Promise.all(mine.map((x) => light(x.img))); return mine[l.indexOf(Math.max(...l))].img;
+  }));
+  $('faces').replaceChildren(mk('', 'Everyone'), ...names.map((n, i) => mk(n, n, pick[i])));
 }
 
 const toTop = () => scrollTo({ top: document.querySelector('.top').offsetHeight }); // the bar itself moves with the page, so measure the part above it
@@ -208,7 +214,7 @@ $('stage').addEventListener('touchend', (e) => { if (x0 === null) return; const 
   const vids = items.filter((x) => x.video), mins = Math.max(1, Math.round(vids.reduce((a, x) => a + (x.dur || 0), 0) / 60));
   $('sub').textContent = `December 23 at Joinville Park. ${items.length - vids.length} photos and ${vids.length} videos.`;
   if (vids.length) { $('playall').hidden = false; $('playall').querySelector('span').textContent = `Play all ${vids.length} videos (${mins} min)`; }
-  faces(); $('bar').hidden = false; $('foot').hidden = false; draw();
+  await faces().catch(() => {}); $('bar').hidden = false; $('foot').hidden = false; draw();
 })();
 </script>
 </body>
